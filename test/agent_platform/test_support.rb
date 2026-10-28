@@ -50,7 +50,8 @@ module AgentPlatformTestSupport
       raise("missing capability #{capability_id}")
   end
 
-  def invoke(gateway, agent, capability_id, arguments = {}, session_id: nil)
+  def invoke(gateway, agent, capability_id, arguments = {}, session_id: nil, **filters)
+    arguments = arguments.merge(filters)
     selected = contract(gateway, agent, capability_id)
     request = gateway.issue_request(
       invocation_token: selected.fetch("invocation_token"), arguments: arguments,

@@ -28,7 +28,7 @@ class YamlWriterTest < Minitest::Test
 
   def test_rejects_nested_yaml
     assert_raises(KnowledgeGraph::ValidationError) do
-      KnowledgeGraph::YamlWriter.new.render("nested" => { "forbidden" => true })
+      KnowledgeGraph::YamlWriter.new.render({ "nested" => { "forbidden" => true } })
     end
   end
 end

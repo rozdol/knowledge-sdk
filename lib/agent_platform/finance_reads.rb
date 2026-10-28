@@ -30,7 +30,7 @@ module AgentPlatform
 
     def self.register(registry, services)
       OPERATIONS.each do |operation|
-        registry.register("kg.finance.#{operation}") do |arguments, context|
+        registry.register("kg.finance.#{operation}", version: %w[positions pnl].include?(operation) ? "1.1.0" : "1.0.0") do |arguments, context|
           payload = new(services, context).call(operation, arguments)
           HandlerResult.new(payload: payload, why: "Read policy-visible Finance history through an injected nonmigrating Reader; no execution authority.")
         end
@@ -62,11 +62,13 @@ module AgentPlatform
           description = reader.describe(registration.id)
           expected = KnowledgeFinance::Schemas.fetch(slug).columns.map(&:to_h)
           return unavailable("finance_schema_unsupported") unless description["columns"] == expected
-          @rows[slug] = load_rows(reader, registration.id)
+          @rows[slug] = load_rows(reader, registration.id, expected.map { |column| column.fetch(:name) } + %w[row_id evidence_id])
         end
-        @service = KnowledgeFinance::Service.new(vault_root: @services.vault_root,
-          dataset_engine: Rows.new(@rows), catalog: catalog, clock: @services.clock,
-          include_restricted: restricted?)
+        @service = @services.reuse_read_input(@context, ["finance_service", @catalog_version, row_signature]) do
+          KnowledgeFinance::Service.new(vault_root: @services.vault_root,
+            dataset_engine: Rows.new(@rows), catalog: catalog, clock: @services.clock,
+            include_restricted: restricted?, cache_projections: true)
+        end
         # Replay the complete owner history even for a transaction display. This
         # refuses a broken/partly visible transfer or reversal rather than totals
         # based on an arbitrarily truncated accounting input.
@@ -93,36 +95,47 @@ module AgentPlatform
       %w[finance:restricted graph:restricted dataset:restricted].all? { |grant| @agent.permits?(grant) }
     end
 
-    def references(value)
+    def references(value, found = [])
       case value
-      when Hash then value.values.flat_map { |item| references(item) }
-      when Array then value.flat_map { |item| references(item) }
+      when Hash then value.each_value { |item| references(item, found) }
+      when Array then value.each { |item| references(item, found) }
       when String
-        # Operational/event/Evidence IDs are not graph identities.
-        value.scan(/[a-z][a-z0-9-]*_[0-9A-HJKMNP-TV-Z]{26}/).select { |id| @prefixes.include?(id.split("_", 2).first) } +
-          value.scan(WIKI).flatten.map { |link| raw_snapshot.resolve_link("[[#{link}]]") || "missing" }
-      else []
+        # Operational/event/Evidence IDs are not graph identities. Accumulate
+        # into one array instead of allocating one per field in every row.
+        @reference_strings ||= {}
+        matches = @reference_strings[value]
+        unless matches
+          matches = value.include?("_") ? value.scan(/[a-z][a-z0-9-]*_[0-9A-HJKMNP-TV-Z]{26}/).select { |id| @prefixes.include?(id.split("_", 2).first) } : []
+          matches.concat(value.scan(WIKI).flatten.map { |link| raw_snapshot.resolve_link("[[#{link}]]") || "missing" }) if value.include?("[[")
+          @reference_strings[value] = matches.freeze if @reference_strings.length < 2048
+        end
+        found.concat(matches)
       end
+      found
     end
 
     def build_catalog
       registry = KnowledgeGraph::SchemaRegistry.new(vault_root: @services.vault_root)
       @prefixes = registry.keys.map { |key| registry.fetch(key).id_prefix }
-      records = raw_snapshot.records.select do |record|
-        record["sensitivity"] != "restricted" || restricted?
-      end
-      loop do
-        ids = records.map(&:id)
-        selected = records.reject do |record|
-          next false unless record.type.start_with?("financial_") || record.type == "dataset"
-          data = record.data.dup
-          %w[details_json identifiers_json].each { |key| data[key] = JSON.parse(data[key]) if data[key] }
-          references(data).any? { |id| !ids.include?(id) }
+      catalog_snapshot = @services.visible_snapshot(@context, raw_snapshot, tag: "finance") do
+        records = raw_snapshot.records.select do |record|
+          record["sensitivity"] != "restricted" || restricted?
         end
-        break if selected.length == records.length
-        records = selected
+        loop do
+          ids = records.map(&:id)
+          selected = records.reject do |record|
+            next false unless record.type.start_with?("financial_") || record.type == "dataset"
+            data = record.data.dup
+            %w[details_json identifiers_json].each { |key| data[key] = JSON.parse(data[key]) if data[key] }
+            references(data).any? { |id| !ids.include?(id) }
+          end
+          break if selected.length == records.length
+          records = selected
+        end
+        KnowledgeIntelligence::GraphSnapshot.new(records)
       end
-      @catalog = KnowledgeFinance::SnapshotCatalog.new(KnowledgeIntelligence::GraphSnapshot.new(records))
+      @catalog_version = catalog_snapshot.digest
+      @catalog = KnowledgeFinance::SnapshotCatalog.new(catalog_snapshot)
     rescue JSON::ParserError
       raise KnowledgeFinance::InvalidFinance, "invalid financial catalog"
     end
@@ -184,20 +197,23 @@ module AgentPlatform
       end
     end
 
-    def load_rows(reader, id)
+    def load_rows(reader, id, columns)
       rows, offset = [], 0
+      audit_columns = StructuredDataset::Definition::RESERVED_COLUMNS.each_with_object({}) { |key, index| index[key] = true }
       loop do
-        page = reader.query(id, order: "row_id:asc", limit: 10_000, offset: offset)
+        page = reader.query(id, order: "row_id:asc", limit: 10_000, offset: offset, columns: columns)
         rows.concat(page.select do |row|
-          row["owner_id"] == @args["owner_id"] && (row["sensitivity"] != "restricted" || restricted?) &&
-            references(row.reject { |key, _| StructuredDataset::Definition::RESERVED_COLUMNS.include?(key) }).all? do |ref|
-              begin
-                catalog.resolve(ref)
-                true
-              rescue KnowledgeFinance::InvalidFinance
-                false
-              end
+          next false unless row["owner_id"] == @args["owner_id"] && (row["sensitivity"] != "restricted" || restricted?)
+          refs = []
+          row.each { |key, value| references(value, refs) unless audit_columns.key?(key) }
+          refs.all? do |ref|
+            begin
+              catalog.resolve(ref)
+              true
+            rescue KnowledgeFinance::InvalidFinance
+              false
             end
+          end
         end)
         break if page.length < 10_000
         offset += 10_000
@@ -215,7 +231,17 @@ module AgentPlatform
       when Hash
         value.each_with_object({}) do |(key, item), result|
           item = item.select { |flow| selected?(flow) } if key == "net_external_cash_flows"
-          result[key] = project(item) if REPORT_FIELDS.include?(key)
+          next unless REPORT_FIELDS.include?(key)
+          if key == "lots" && item.is_a?(Array)
+            remaining = [200 - (@lot_detail_count || 0), 0].max
+            if item.length > remaining
+              @lot_details_bounded = true
+              result["lots_total"], result["lots_returned"] = item.length, [remaining, item.length].min
+              item = item.first(remaining)
+            end
+            @lot_detail_count = (@lot_detail_count || 0) + item.length
+          end
+          result[key] = project(item)
         end
       when Array then value.map { |item| project(item) }
       when String then value[0, 1000]
@@ -226,12 +252,21 @@ module AgentPlatform
     def dependencies
       records = catalog.records("financial_asset") + catalog.records("financial_account")
       ids = records.flat_map { |record| references(record.data) } + [@args["owner_id"]]
-      [@rows, records.map(&:data), ids.compact.uniq.sort.map { |id| catalog.resolve(id).data }]
+      # Rows come from a fixed SELECT/schema order inside this one SQLite read.
+      # Hash their complete decoded content using the native JSON encoder rather
+      # than constructing another recursive copy of tens of thousands of rows.
+      # This is an invocation-local input watermark, never a cached report.
+      [row_signature, records.map(&:data), ids.compact.uniq.sort.map { |id| catalog.resolve(id).data }]
+    end
+
+    def row_signature
+      @row_signature ||= Digest::SHA256.hexdigest(JSON.generate(@rows))
     end
 
     def report(value)
       data = project(value)
       limitations = []
+      limitations << "lot_details_bounded" if @lot_details_bounded
       limitations << "finance_report_incomplete" if value["status"] == "partial"
       limitations << "missing_valuation_or_fx" if data.key?("net_worth") && data["net_worth"].nil?
       positions = Array(data["positions"]) + Array(data["opening_positions"]) + Array(data["closing_positions"])
@@ -255,6 +290,7 @@ module AgentPlatform
         project(item).merge("unit" => asset["unit"], "multiplier" => asset["multiplier"])
       end.sort_by { |item| item.values_at("account_id", "asset_id", "currency") }
       limits = []
+      limits << "lot_details_bounded" if @lot_details_bounded
       limits << "missing_basis_or_mark" if items.any? { |item| !item["cost_basis"] || !item["market_value"] }
       limits << "stale_or_estimated_valuation" if items.any? { |item| item.dig("valuation", "freshness") == "stale" || item.dig("valuation", "quality") == "estimated" }
       response = list(items, items.map { |item| item.values_at("account_id", "asset_id", "currency") }, limitations: limits)

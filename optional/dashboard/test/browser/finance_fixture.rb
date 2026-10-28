@@ -5,12 +5,12 @@ module DashboardFinanceFixture
   ACCOUNT = "financialaccount_00000000000000000000000001"
   ASSET = "financialasset_00000000000000000000000001"
 
-  def self.build(root)
+  def self.build(root, now: Time.now.utc)
     KnowledgeSDK::PluginRegistry.new.install("finance", root)
     engine = KnowledgeGraph::Engine.new(vault_root: root)
     datasets = StructuredDataset::Engine.new(vault_root: root)
     proposals = KnowledgeFinance::Proposals.new(vault_root: root, dataset_engine: datasets)
-    args = { "content" => "Synthetic Finance fixture", "source_type" => "text", "origin_source" => "synthetic", "captured_at" => Time.now.utc.iso8601 }
+    args = { "content" => "Synthetic Finance fixture", "source_type" => "text", "origin_source" => "synthetic", "captured_at" => now.iso8601 }
     submit = lambda do |result|
       id = result.fetch("proposal_id")
       planned = proposals.store.load(id).fetch("planned_intents").map { |item| item["planned_intent_id"] }
@@ -23,7 +23,7 @@ module DashboardFinanceFixture
       [:asset, { id: ASSET, name: "Synthetic stock", owner_ids: [OWNER], asset_class: "stock", currency: "USD", unit: "share", multiplier: "1" }]].each do |kind, attrs|
       submit.call(proposals.register(kind: kind.to_s, attributes: attrs.transform_keys(&:to_s), arguments: args))
     end
-    today = Time.now.utc.to_date
+    today = now.to_date
     events = [
       { "operation" => "BUY", "effective_at" => "#{today - 40}T12:00:00Z", "quantity" => "0.3", "price" => "0.2", "fees" => "0.001" },
       { "operation" => "SELL", "effective_at" => "#{today}T12:00:00Z", "quantity" => "0.1", "price" => "0.4", "fees" => "0" }
@@ -31,7 +31,7 @@ module DashboardFinanceFixture
     submit.call(proposals.rows(dataset: "finance_events", rows: events, arguments: args))
     submit.call(proposals.rows(dataset: "finance_observations", rows: [{ "observation_key" => "synthetic-price", "observation_type" => "price", "owner_id" => OWNER,
       "asset_id" => ASSET, "value" => "0.4", "currency" => "USD", "price_type" => "last", "as_of" => "#{today}T00:00:00Z",
-      "retrieved_at" => Time.now.utc.iso8601, "quality" => "verified", "sensitivity" => "private", "metadata" => {} }], arguments: args))
+      "retrieved_at" => now.iso8601, "quality" => "verified", "sensitivity" => "private", "metadata" => {} }], arguments: args))
   end
 
   def self.logical(root)

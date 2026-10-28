@@ -109,14 +109,17 @@ module AgentPlatform
 
     def load_rows(reader, registration, description)
       offset = 0
+      columns = description.fetch("columns").map { |column| column.fetch(:name) } + %w[row_id evidence_id]
+      audit_columns = StructuredDataset::Definition::RESERVED_COLUMNS.each_with_object({}) { |key, index| index[key] = true }
       loop do
-        page = reader.query(registration.id, order: "row_id:asc", limit: 10_000, offset: offset)
+        page = reader.query(registration.id, order: "row_id:asc", limit: 10_000, offset: offset, columns: columns)
         @read_count += page.length
         raise StructuredDataset::StorageUnavailable, "laboratory_source_bound_reached" if @read_count > SOURCE_LIMIT
         page.each do |row|
           next if row["sensitivity"] == "restricted" && !%w[graph:restricted dataset:restricted].all? { |grant| @agent.permits?(grant) }
-          content = row.reject { |key, _| StructuredDataset::Definition::RESERVED_COLUMNS.include?(key) }
-          next unless references_visible?(content)
+          refs = []
+          row.each { |key, value| audit_references(value, refs) unless audit_columns.key?(key) }
+          next unless refs.all? { |id| clinical_visible?(raw_snapshot.record(id)) }
           row_subject, owner = row["subject_id"], description["owner_id"]
           if row_subject && owner && row_subject != owner
             raise StructuredDataset::StorageUnavailable, "subject_scope_conflict"
@@ -175,7 +178,11 @@ module AgentPlatform
         GROUP.zip(key).to_h.merge("points" => ordered.first(1000), "aggregation" => "none", "returned" => [ordered.length, 1000].min,
           "bounded" => ordered.length > 1000)
       end
-      result({ "series" => data }, dependencies: rows, empty: rows.empty?, limitations: limitations.uniq, evidence: evidence(rows))
+      # All selected, policy-visible input rows participate, including points
+      # beyond the display bound. Fixed query/projection order makes this a
+      # complete per-invocation watermark without another recursive row copy.
+      signature = Digest::SHA256.hexdigest(JSON.generate(rows))
+      result({ "series" => data }, dependencies: signature, empty: rows.empty?, limitations: limitations.uniq, evidence: evidence(rows))
     end
   end
 end

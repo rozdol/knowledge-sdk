@@ -8,6 +8,24 @@ class KnowledgeCaptureWorkflowTest < Minitest::Test
   PROJECT_ID = "project_01KZAE8M00QG5K6E7P8R9S0T2V"
   PERSON_ID = "person_01KZAE8M00QG5K6E7P8R9S0T3V"
 
+  def test_read_snapshot_is_scoped_to_one_store_and_live_default_sees_external_edits
+    with_vault do |root|
+      live = KnowledgeCapture::Store.new(vault_root: root)
+      pinned = KnowledgeCapture::Store.new(vault_root: root, snapshot: true)
+      assert_empty pinned.all
+      engine = KnowledgeGraph::Engine.new(vault_root: root, clock: -> { FIXED_TIME })
+      id = "capture_00000000000000000000000001"
+      engine.execute(KnowledgeGraph::CreateCapture.new(capture_id: id, kind: "note", title: "Synthetic snapshot note",
+        body: "Synthetic immutable body.", captured_at: FIXED_TIME.iso8601, source: "test"))
+      assert_equal [id], live.all.map(&:id)
+      assert_empty pinned.all
+      refreshed = KnowledgeCapture::Store.new(vault_root: root, snapshot: true)
+      assert_equal id, refreshed.find(id).id
+      assert_same refreshed.all, refreshed.all
+      assert_equal "Synthetic immutable body.", live.find(id).body.strip
+    end
+  end
+
   def test_creation_and_candidate_linking_require_exact_approval
     with_schema_vault do |root|
       create_link_targets(root)

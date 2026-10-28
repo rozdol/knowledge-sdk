@@ -7,11 +7,11 @@ module KnowledgeActivity
     CREATION_INTENTS = %w[CreateEntity CreateMeeting RecordInteraction RecordPromise].freeze
     RELATIONSHIP_FIELDS = KnowledgeGraph::RelationshipManager::OPTIONAL_FIELDS
 
-    def initialize(vault_root:, audits:)
+    def initialize(vault_root:, audits:, repository: nil)
       @vault_root = File.expand_path(vault_root.to_s)
       @audits = audits
       @registry = KnowledgeGraph::SchemaRegistry.new(vault_root: @vault_root)
-      @repository = KnowledgeGraph::Repository.new(vault_root: @vault_root, registry: @registry)
+      @repository = repository || KnowledgeGraph::Repository.new(vault_root: @vault_root, registry: @registry)
       @relationship_registry = KnowledgeGraph::RelationshipRegistry.new(vault_root: @vault_root)
     end
 

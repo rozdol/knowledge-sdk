@@ -102,20 +102,22 @@ module KnowledgeSDK
         capability_version = nil
         operational = selector.start_with?("kg.orchestration.") || selector == "kg.notifications.list"
         seconds = operational ? 10 : selector == "kg.health.lab_series" || (finance && selector != "kg.finance.scopes") ? 30 : selector.match?(/\.(?:get|top|relations)\z/) ? 10 : 5
-        Timeout.timeout(seconds) do
-          2.times do
-            before_response = invoke(selector, arguments, session)
-            before = before_response.payload
-            identity = [before_response.capability_version, before["source_version"]]
-            if binding && identity != binding[:version]
-              raise HTTPError.new(409, "context_changed")
-            end
-            args = binding ? arguments.merge("after" => binding[:after]) : arguments
-            current_response = invoke(selector, args, session)
-            current = current_response.payload
-            if identity == [current_response.capability_version, current["source_version"]]
-              payload, capability_version = current, current_response.capability_version
-              break
+        @bridge.with_read_scope do
+          Timeout.timeout(seconds) do
+            2.times do
+              before_response = invoke(selector, arguments, session)
+              before = before_response.payload
+              identity = [before_response.capability_version, before["source_version"]]
+              if binding && identity != binding[:version]
+                raise HTTPError.new(409, "context_changed")
+              end
+              args = binding ? arguments.merge("after" => binding[:after]) : arguments
+              current_response = invoke(selector, args, session)
+              current = current_response.payload
+              if identity == [current_response.capability_version, current["source_version"]]
+                payload, capability_version = current, current_response.capability_version
+                break
+              end
             end
           end
         end

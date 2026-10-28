@@ -7,7 +7,8 @@ class HealthReadsTest < Minitest::Test
   include HealthReadFixture
   GRANTS = %w[graph:read dataset:read health:read].freeze
 
-  def typed(root, operation, arguments = {}, grants: GRANTS, reader: nil)
+  def typed(root, operation, arguments = {}, grants: GRANTS, reader: nil, **filters)
+    arguments = arguments.merge(filters)
     options = reader ? { read_only_services: true, dataset_engine_factory: -> { reader } } : {}
     gateway = AgentPlatform.build(vault_root: root, environment: "read_only", clock: -> { Time.utc(2026, 10, 25) }, **options)
     agent = AgentPlatform::AgentIdentity.new(id: "lab-reader", permissions: grants)
@@ -15,7 +16,9 @@ class HealthReadsTest < Minitest::Test
   end
 
   def payload(root, op = "labs", args = { "subject_id" => SUBJECT }, **options)
-    response = typed(root, op, args, **options)
+    filters = options.select { |key, _| key.is_a?(String) }
+    args = filters unless filters.empty?
+    response = typed(root, op, args, **options.reject { |key, _| key.is_a?(String) })
     assert response.success?, response.to_h.inspect
     response.payload
   end

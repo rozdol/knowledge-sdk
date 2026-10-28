@@ -13,14 +13,18 @@ module KnowledgeSDK
         @settings = settings
         jobs = AgentPlatform::JobManager.new(clock: clock, limit: 100, per_agent_limit: 20, ttl_seconds: 600)
         @gateway = AgentPlatform.build(
-          vault_root: settings.vault, environment: "read_only", read_only_services: true,
-          dataset_engine_factory: -> { settings.reader }, operational_reader_factory: -> { settings.operational_reader }, jobs: jobs, clock: clock,
+          vault_root: settings.vault, environment: "read_only", read_only_services: true, read_source_cache: true,
+          dataset_engine_factory: ->(graph_snapshot) { settings.reader(graph_snapshot: graph_snapshot) }, operational_reader_factory: -> { settings.operational_reader }, jobs: jobs, clock: clock,
           telemetry: AgentPlatform::TelemetryRecorder.new(clock: clock, limit: 1000, ttl_seconds: 600)
         )
         @gateway.plugin_registrar.load_manifests(
           File.join(ROOT, "config", "dashboard.json"),
           handlers: { "kg.dashboard.availability" => method(:availability) }
         )
+      end
+
+      def with_read_scope(&block)
+        gateway.with_read_scope(&block)
       end
 
       def invoke(selector, arguments, agent)

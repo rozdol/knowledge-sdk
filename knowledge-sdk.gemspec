@@ -19,7 +19,12 @@ Gem::Specification.new do |spec|
   spec.bindir = "bin"
   spec.executables = ["kg"]
   spec.require_paths = ["lib"]
-  spec.add_runtime_dependency "sqlite3", ">= 1.3", "< 2.0"
-  spec.add_development_dependency "minitest", ">= 5.11", "< 6.0"
+  spec.add_runtime_dependency "sqlite3", ">= 1.3", "< 3.0"
+  # Bundled libraries are separate gems on modern Ruby; keep minimum-Ruby
+  # default versions admissible while making Bundler/installed use explicit.
+  spec.add_runtime_dependency "csv", ">= 3.0", "< 4.0"
+  spec.add_runtime_dependency "bigdecimal", ">= 1.4", "< 5.0"
+  spec.add_runtime_dependency "rexml", ">= 3.1", "< 4.0"
+  spec.add_development_dependency "minitest", ">= 5.11", "< 5.27"
   spec.add_development_dependency "rake", ">= 12.3", "< 14.0"
 end

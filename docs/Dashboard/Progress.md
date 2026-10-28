@@ -9,7 +9,12 @@ P0-P6 are complete. The optional browser includes policy-visible Contacts,
 Captures, Knowledge Activity, independent bounded search, typed Finance reports
 with explicit owner/account selection and subject-scoped laboratory history/trends.
 P6 adds sanitized KG inventory, independent Home sources and visible-tab refresh.
-P7 has not started. Accepted
+P7 is complete at handoff. Dependency-specific source bounds and immutable inputs
+preserve full retained history. Required core/companion/acceptance/browser and
+installed-package checks pass on Ruby 2.6.10 and latest stable 4.0.9. The modern
+Ruby budget matrix passes 12/12; stress passes 12/12 explicit source-bound refusals;
+all four browser timing projects pass. Exact evidence and limitations are below.
+No commit, publication, deployment or F1–F7 implementation was performed. Accepted
 contracts: [Architecture](Architecture.md), [API Contract](API%20Contract.md), and
 [Dependency Evaluation](Dependency%20Evaluation.md).
 
@@ -28,7 +33,7 @@ ledger value, not an instruction to change any Codex goal status.
 | P4 | Finance reports and transactions | P3 | complete | Six typed Finance reads, explicit scopes, exact tables/native-currency charts, accounting/privacy/nonmigration tests, browser matrix and installed-package smoke; evidence below |
 | P5 | Laboratory history and trends | P4 | complete | Two typed laboratory reads, explicit subjects, original numeric/text results and intervals, separate series, Medical table/timeline/charts; exact evidence below |
 | P6 | KG automation, overview and refresh | P5 | complete | Three typed operational reads, explicit runner time semantics, safe Agenda, independent Home and bounded visible-tab refresh; exact evidence below |
-| P7 | Integrated verification, packaging and first release | P6 | not_started | Wait for first-release features |
+| P7 | Integrated verification, packaging and first release | P6 | complete | P7-a/P7-b complete: required checks and installed packages on both Rubies; 12/12 usable budget cells, 12/12 stress bounded-refusal cells, four measured browser projects; final handoff evidence below. No publication/deployment |
 
 Deferred F1-F7 are not scheduled or authorized implementation tasks. Start them
 only when requested after checking their own scope and prerequisites.
@@ -818,6 +823,491 @@ latest-stable Ruby/packaging gates explicit if their runtime is unavailable. Upd
 Progress with exact evidence and stop at P7 handoff; no commit, publication,
 deployment, external fetch or real Vault access.
 ```
+
+### 2026-10-28 — P7-a integrated verification and first P7 package checks
+
+- Status: **P7 in_progress**. Integrated security/isolation/read-safety coverage,
+  reproducible performance tooling and minimum-Ruby installed checks are delivered.
+  **P7-a is not complete:** the ordinary full-size workload fails availability;
+  the stress/browser-scale timing and latest-stable Ruby gates remain open. No
+  release/tag, commit, publication, deployment, external fetch or real Vault access.
+- Starting state: revision `185efea` with all P6 source/docs/tests uncommitted.
+  During this session those preexisting changes appeared in commit `f07a5ef`
+  (`Implement P6 operational reads and dashboard UI`), created outside this agent's
+  work. No reset, checkout, staging or commit was performed. All P6 changes remain
+  preserved; this delivery changes tests and verification docs, not product runtime.
+- Prerequisites: read AGENTS, required root architecture/ADRs, Dashboard plan,
+  session guide, Progress, Architecture/API/dependency contracts and relevant
+  transport/domain/browser/storage/operational tests and synthetic fixtures.
+- Added `optional/dashboard/test/integrated_acceptance_test.rb`: combined CRM,
+  Finance/Health/operations/Home; policy downgrade and warmed sensitivity change;
+  all excluded registry capabilities denied by both bridge and Gateway policy;
+  Finance without CRM; two app instances with overlapping IDs, foreign cookies
+  and jobs; forbidden
+  write/approval/chat/extract/control routes; generic missing/0–4 storage matrix;
+  browsed relative/absolute overrides; explicit source-bound refusal with null
+  data and unchanged storage. Existing P1–P6 security and accounting tests remain.
+- Added `test/read_snapshot.rb`: canonical/runtime file and directory inventory,
+  READONLY/query_only consistent snapshot of engine version, sqlite_master and
+  **every table's rows**, including committed WAL data. Main/WAL/SHM bytes are
+  excluded from file hashes. A regression proves a committed WAL insert changes
+  the logical snapshot while the main-file bytes remain unchanged. Paths normalize
+  macOS temporary-directory aliases before excluding SQLite sidecars.
+- Browser additions: `browser/integrated.spec.mjs`, paired live processes with
+  independent contexts, overlapping IDs and cross-cookie/logout denial; combined
+  Finance/Medical/Agenda/Home scope/evidence/recovery flow. Shared fixtures now
+  compare complete logical DB contents, and Finance fixture accepts a fixed `now`
+  while retaining its existing default. Installed-smoke mode requires actual gem
+  activation. No production browser/API behavior changed.
+- Added `test/performance/{matrix,fixture_batch}.rb`. Profiles accept no existing
+  Vault path. Graph setup uses a test-only immutable Engine batch with ordinary
+  handlers and full candidate validation/receipts/audit/atomic commit; invalid
+  member rollback and replay are tested. Relationship setup pins its unchanged
+  committed base for the batch; generated edge pairs are unique. No product
+  handler/permission/Intent schema is added. Finance uses exact-approved proposals;
+  laboratory setup uses existing synthetic Dataset APIs. Fixed business values/
+  as-of/seed; infrastructure IDs and secrets remain random. Measurement uses no
+  writer, cache or external service and retains every HTTP/status/limitation sample.
+- Added standalone `test/installed_smoke.rb`, runnable from a copied temporary
+  directory with installed gems only. Added [Verification](Verification.md) and
+  companion README guidance; plan/ledger now state P7's actual open gates.
+
+Environment for optional Ruby commands below:
+`GEM_PATH=/tmp/knowledge-sdk-dashboard-p0-gems/installed:/Library/Ruby/Gems/2.6.0:/System/Library/Frameworks/Ruby.framework/Versions/2.6/usr/lib/ruby/gems/2.6.0`.
+Browser commands additionally used
+`PLAYWRIGHT_BROWSERS_PATH=/tmp/knowledge-sdk-dashboard-p2-browsers`.
+No dependency/browser installation or external fetching was performed. System
+Ruby is 2.6.10p210, universal.arm64e-darwin25; Node 22.13.1, Playwright 1.56.1;
+local machine reports 10 logical CPUs. Performance uses warm filesystem and
+in-process Rack/Gateway processing, not TCP or browser render latency.
+
+| Exact command / check | Result |
+|---|---|
+| `bundle exec rake test > /tmp/knowledge-sdk-p7-core.log 2>&1` | Exit 0; 298 runs, 3,606 assertions, no failures/errors/skips; 206.763202s |
+| `ruby acceptance/test_acceptance.rb > /tmp/knowledge-sdk-p7-acceptance-tests.log 2>&1` | Exit 0; 4 runs, 8 assertions, no failures/errors/skips |
+| `ruby acceptance/run_acceptance.rb --run-id run_01M62R70000000000000000000 --report-root /tmp/knowledge-sdk-p7-acceptance-reports > /tmp/knowledge-sdk-p7-acceptance.log 2>&1` | Exit 0; PASS: 7,724 base notes, 10 Dataview blocks, 2,000 stress operations; tracked reports unchanged |
+| `ruby -Ilib -Ioptional/dashboard/lib -e 'Dir["optional/dashboard/test/*_test.rb"].sort.each { \|f\| require File.expand_path(f) }' > /tmp/knowledge-sdk-p7-companion-final.log 2>&1` (optional environment above) | Exit 0; 23 runs, 1,075 assertions, no failures/errors/skips; 22.209578s |
+| `npm --prefix optional/dashboard test > /tmp/knowledge-sdk-p7-browser-final.log 2>&1` (browser environment above) | Exit 0; 72/72 passed, 5.1m; Chromium/Firefox, 1440×900 and 390×844; complete logical DB snapshots and canonical/runtime hashes unchanged |
+| Visual inspection of `output/playwright/p7-integrated-chromium-mobile.png` and `p7-integrated-firefox-desktop.png` | Combined Home sources, explicit dates/unknowns, safe notifications and scope links inspected; no page overflow/overlap; files ignored |
+| `ruby -Ilib -Ioptional/dashboard/lib optional/dashboard/test/performance/matrix.rb smoke > /tmp/knowledge-sdk-p7-performance-smoke-final.json 2> /tmp/knowledge-sdk-p7-performance-smoke-final.log` | Exit 0; all 12 cells pass, 5 warmups + 30 samples each; concurrency 1/4; nonmutation true; largest RSS growth 14,319,616 bytes; measured p95 range 0.016565–1.947091s. Smoke is not release-scale evidence |
+| `ruby -Ilib -Ioptional/dashboard/lib optional/dashboard/test/performance/matrix.rb budget > /tmp/knowledge-sdk-p7-performance-budget-final.json 2> /tmp/knowledge-sdk-p7-performance-budget-final.log` | **Exit 1; all 12 cells fail usable-data gate**, HTTP 200/unavailable/source_bound_reached, data:null. Nonmutation true; 7,133 files / 41,527,727 bytes vs 50,000 files / 33,554,432-byte bound. No timeout, invented totals or silent sample removal |
+| `gem build knowledge-sdk.gemspec --output /tmp/knowledge-sdk-p7-core.gem` and `gem build knowledge-sdk-dashboard.gemspec --output /tmp/knowledge-sdk-p7-dashboard.gem` (second cwd optional/dashboard) | Exit 0; both 18.0.0; existing missing-homepage warning only; rebuilt after handoff documentation |
+| `gem install --local /tmp/knowledge-sdk-p7-core.gem --install-dir /tmp/knowledge-sdk-p7-install --ignore-dependencies --no-document` and corresponding dashboard install | Exit 0; isolated local installs only |
+| `ruby /tmp/knowledge-sdk-p7-install/bin/kg version` from /tmp, with installed core + system gems only on GEM_PATH | Exit 0; 18.0.0, no web dependencies needed |
+| Same environment, `ruby /tmp/knowledge-sdk-p7-install/bin/kg dashboard serve` before companion installation | Expected exit 2; explicit optional-component installation error |
+| `ruby /tmp/knowledge-sdk-p7-smoke/installed_smoke.rb > /tmp/knowledge-sdk-p7-installed-final.log 2>&1` from /tmp, using installed core/companion + pinned optional/system gems, no checkout -I/RUBYLIB | Exit 0; installed 18.0.0 CLI, authentication, 12 data routes, eight shells, five hashed assets / 98,291 bytes (<250 KiB), complete logical nonmutation and sanitized logs |
+| `DASHBOARD_INSTALLED_SMOKE=1 npm --prefix /tmp/knowledge-sdk-p7-installed-browser/optional/dashboard test -- --grep P7 > /tmp/knowledge-sdk-p7-installed-browser.log 2>&1` with installed GEM_PATH and existing browsers | Exit 0; 8/8 passed in 59.9s on all four browser/viewport projects. Copied test fixtures/locked Node tooling only; temporary tree has no core or companion lib directories. Actual installed product gem activation is asserted |
+| Changed Ruby/JS syntax, new-file whitespace, Markdown links/fences, package contents, complete tracked/new-file diff and final status; `git diff --check` | Exit 0; seven Ruby files, two JS modules, seven new-file whitespace checks, four Markdown files/15 local links; matching packages include core verification docs and optional assets/config, with no test fixture shipment |
+
+The budget results below are **refusal timings, not successful report latencies**.
+Each row retains 30 measured samples in the temporary JSON report. Median/p95/max
+are seconds; RSS is nonnegative process growth across those 30 samples.
+
+| Route | Concurrency | Median | p95 | Max | RSS growth bytes | Outcome |
+|---|---:|---:|---:|---:|---:|---|
+| contacts | 1 | 0.062090 | 0.082690 | 0.125114 | 9,289,728 | unavailable/source_bound_reached |
+| contacts | 4 | 0.268934 | 0.340158 | 0.342230 | 0 | unavailable/source_bound_reached |
+| contacts/top | 1 | 0.059966 | 0.070480 | 0.072130 | 65,536 | unavailable/source_bound_reached |
+| contacts/top | 4 | 0.273085 | 0.442340 | 0.461444 | 0 | unavailable/source_bound_reached |
+| captures | 1 | 0.061117 | 0.071757 | 0.074590 | 0 | unavailable/source_bound_reached |
+| captures | 4 | 0.265431 | 0.360357 | 0.389198 | 81,920 | unavailable/source_bound_reached |
+| notifications | 1 | 0.060048 | 0.073038 | 0.092820 | 0 | unavailable/source_bound_reached |
+| notifications | 4 | 0.283563 | 0.340196 | 0.352085 | 0 | unavailable/source_bound_reached |
+| finance/positions | 1 | 0.062154 | 0.174338 | 0.193931 | 0 | unavailable/source_bound_reached |
+| finance/positions | 4 | 0.271534 | 0.309384 | 0.329300 | 196,608 | unavailable/source_bound_reached |
+| health/labs/series | 1 | 0.063446 | 0.078498 | 0.087223 | 0 | unavailable/source_bound_reached |
+| health/labs/series | 4 | 0.279871 | 0.342171 | 0.369180 | 0 | unavailable/source_bound_reached |
+
+- **Open performance blocker:** `AgentPlatform::ReadViews#within_read_budget?`
+  currently counts every runtime JSON/JSONL file alongside Markdown. Retained
+  approved 10,000-row Finance proposal/receipt history plus the other fixture
+  sources exceed 32 MiB, so even unrelated widgets refuse. This is a real measured
+  release-size failure, not a latency pass. No history/provenance was deleted and
+  no production safety limit, authorization gate or deadline was relaxed. A follow-up
+  must design/test dependency-specific bounded reads (including Activity/runtime
+  consumers), then rerun this unchanged workload; simply raising the limit or
+  pruning provenance is not accepted evidence.
+- **Still unrun/open:** full `stress` profile (100,000 Finance and lab rows plus
+  10× graph/Capture/runtime); release-scale browser overview first-widget/all-
+  terminal timing; latest-stable Ruby suites/build/install/web/browser matrix;
+  upstream dependency/advisory review. Budget availability must be repaired first.
+  Local runtime inventory found only /usr/bin/ruby 2.6.10 across PATH, common
+  Homebrew/rbenv/rubies locations. P0's observed 4.0.9 is historical; latest stable
+  was not fetched or guessed, and gem requirement metadata is not execution proof.
+- Verification corrections: test setup uses RenameEntity for name changes and
+  owner-only temporary secret files; installed SQLite backup fixtures switch to
+  DELETE journal mode before closing. A browser selector was corrected to the
+  actual View observation button. Snapshot tests explicitly guard against the
+  sqlite3 transaction method returning true instead of its block value, and macOS
+  /var vs /private/var aliases. Early diagnostic runs are superseded by the final
+  logs above. No product behavior was changed to make tests pass.
+- Uncommitted handoff: new integrated acceptance/read snapshot/installed smoke/
+  performance/browser tests; additive existing browser fixture changes; companion
+  README, Verification, Implementation Plan and Progress. Generated gems, installs,
+  copied installed-browser fixture, logs and reports stay under /tmp; browser
+  screenshots/traces are ignored. Bundler's new lockfile is moved to /tmp before
+  handoff. No credentials or real Vault/runtime data are delivered.
+- **P7 handoff:** resume **P7-a**, starting at ReadViews#within_read_budget? and the
+  budget report above. Preserve all P6 and P7 changes. Resolve source dependency
+  budgeting without weakening bounds, rerun budget then stress and browser-scale
+  timings, and supply the missing latest-stable Ruby gates in an authorized local
+  runtime. P7-b package smoke already has minimum-Ruby evidence; repeat packaging
+  after any runtime/asset change. No deferred F1–F7 work is authorized.
+
+Suggested continuation prompt:
+
+```text
+Continue Dashboard P7-a from Progress and Verification. Preserve P6/P7 source,
+docs and tests. Diagnose the measured 41,527,727-byte synthetic source-budget
+failure in ReadViews#within_read_budget? with dependency-specific bounded reads;
+do not raise safety limits or prune retained approval/receipt history. Rerun the
+unchanged budget profile, then stress and release-scale browser timings. Keep
+latest-stable Ruby/package gates open if unavailable. Synthetic data only; no
+external fetch, real Vault access, commit, publication or deployment. Update exact
+evidence and stop at P7 handoff.
+```
+
+### 2026-10-28 — P7 resume: authorized runtime fetching and local read smoke
+
+This record supersedes the earlier P7 continuation instructions and open runtime
+inventory. The operator explicitly authorized public fetching and subsequently a
+read-only smoke against a named local Vault. No canonical mutation, real fixture,
+publication, deployment or commit was authorized or performed.
+
+- Starting revision: `f07a5ef`; existing P6/P7 source, docs and tests preserved.
+- Source budgets remain 50,000 files/32 MiB, now scoped to consumed dependencies.
+  Retained approved Finance history stays intact; Activity additionally counts its
+  actual runtime inputs. Integrated tests prove unread large receipts are harmless
+  and oversized consumed audit/Markdown inputs still refuse without mutation.
+- Dashboard-only bounded graph/Capture input snapshots use SHA256 fingerprints,
+  inode/size/nanosecond mtime+ctime checks, coarse-timestamp hash fallback and a
+  maximum of eight identity/grant/role/attribute/manifest-scoped projections.
+  Keys also bind the invocation's content version: an in-flight older Capture read
+  cannot publish under a newer shared version. A barrier-controlled regression
+  proves overlapping edits cannot poison the new input projection. Revocation
+  clears these inputs; reports, SQLite rows and runtime results are not
+  shared across HTTP requests. Parallel fingerprint scans avoid scan-lock starvation.
+- Dataset readers accept the current immutable graph registration snapshot to
+  avoid reparsing the Vault for each query page. Default Reader/Engine lookup stays
+  live. Row decoding indexes immutable columns; SQLite transactions stay fresh.
+- Finance keeps complete validated replay, exact decimals and FIFO/opposite guards.
+  Lot direction tracking is incremental; immutable SnapshotCatalog contract digests
+  and at most four per-Service projections avoid repeat work inside one pinned read.
+  Typed positions/P&L 1.1.0 bound lot *detail* at 200 with explicit metadata and
+  limitations; all aggregates still use the complete history. Other four manifests
+  remain 1.0.0. Per-invocation reference parsing is capped at 2,048 cached strings;
+  complete decoded row content supplies the source watermark.
+- Activity reuses one immutable Capture input within its existing Timeline lifetime;
+  GraphSnapshot computes the existing first active self ID once. No write pipeline
+  or lifecycle authority changed.
+- Official source Ruby 4.0.9 built in `/tmp/knowledge-sdk-p7-ruby/install`; no system
+  runtime replacement. Explicit CSV/BigDecimal/REXML dependencies and keyword
+  forwarding/fixture fixes preserve Ruby 2.6 while enabling Ruby 4. sqlite3 2.9.6
+  is the patched modern driver; the supported legacy driver has the explicit
+  advisory caveat in INSTALL and Dependency Evaluation. No callback registration
+  or arbitrary SQL endpoint exists in SDK code.
+- Real local smoke: 16 read routes, all HTTP 200 with explicit domain availability;
+  contacts/Captures/jobs/notifications/scopes work. Recorded interaction signals,
+  schedule configuration, Finance history and lab history are unavailable where
+  absent. Activity remains partial with its documented row-history limitation.
+  Canonical Markdown SHA256 and complete logical Dataset snapshots match before/
+  after. No private names, IDs, rows, paths or screenshots enter repository evidence;
+  only generic status/timing/nonmutation summaries remain under `/tmp`.
+
+Runtime environments for this resumed record:
+
+- Minimum: `/usr/bin/ruby` 2.6.10, system Bundler 1.17.2, sqlite3 1.3.13 and
+  existing optional gems via `GEM_PATH=/tmp/knowledge-sdk-dashboard-p0-gems/installed:/Library/Ruby/Gems/2.6.0:/System/Library/Frameworks/Ruby.framework/Versions/2.6/usr/lib/ruby/gems/2.6.0`.
+- Modern: `PATH=/tmp/knowledge-sdk-p7-ruby/install/bin:$PATH`,
+  `GEM_HOME=/tmp/knowledge-sdk-p7-ruby/gems`,
+  `GEM_PATH=/tmp/knowledge-sdk-p7-ruby/gems:/tmp/knowledge-sdk-p7-ruby/install/lib/ruby/gems/4.0.0`,
+  `BUNDLE_GEMFILE=/tmp/knowledge-sdk-p7-ruby/dashboard-bundle/Gemfile` for Ruby
+  tests. The temporary bundle pins minitest 5.26.2/rake 13.4.2/sqlite3 2.9.6 and
+  both checkout gems. Browser hosts use `RUBY` pointing to that Ruby executable.
+- Browser tooling: Node 22.13.1/Playwright 1.56.1, existing
+  `PLAYWRIGHT_BROWSERS_PATH=/tmp/knowledge-sdk-dashboard-p2-browsers`.
+  Machine: macOS 26.6.2 (25G83), arm64. Final performance runs are isolated from
+  other heavy verification; each report records CPU count/runtime/RSS.
+
+| Check / command (environment above) | Exact result |
+|---|---|
+| `bundle exec rake test` minimum; `/tmp/knowledge-sdk-p7-handoff-minimum-root.log` | 310 runs / 3,692 assertions, zero failures/errors/skips; 247.598705s |
+| `bundle exec rake test` modern; `/tmp/knowledge-sdk-p7-handoff-modern-root.log` | 310 / 3,692, zero failures/errors/skips; 212.732124s |
+| Final focused `ruby -Ilib -Itest -e 'require "./test/agent_platform/finance_reads_test"; require "./test/dataset/reader_test"; require "./test/dataset/storage_test"; require "./test/finance/replay_scale_test"'` (modern via bundle exec) | 19 / 252, zero failures/errors/skips on each runtime; minimum 46.061397s, modern 41.019500s. Includes the invocation-local Finance watermark/reference optimization; the subsequent complete 307-test suites include it as well |
+| `ruby -Ilib -Ioptional/dashboard/lib -e 'Dir["optional/dashboard/test/*_test.rb"].sort.each { \|f\| require File.expand_path(f) }'` (modern via bundle exec) | Each: 24 / 1,089, zero failures/errors/skips; minimum 22.528256s, modern 28.819245s; final logs `/tmp/knowledge-sdk-p7-handoff-{minimum,modern}-companion.log` |
+| `ruby acceptance/test_acceptance.rb` (modern via bundle exec) | Each: 4 / 8, zero failures/errors/skips |
+| `npm --prefix optional/dashboard test` on each runtime | Each: 72 passed, four explicit timing skips (minimum 4.8m, modern 4.2m); Chromium/Firefox at 1440×900 and 390×844. All four timing cases passed separately. Logs `/tmp/knowledge-sdk-p7-handoff-{minimum,modern}-browser.log` |
+| Build both gems into `/tmp`, install core alone with `gem install --local --ignore-dependencies --no-document` into fresh runtime-specific prefixes; run core-only load probe and `kg dashboard serve` from /tmp | Both: 18.0.0 loads without web extras activated; expected exit 2 and explicit missing companion error before optional installation |
+| Install companion; copied `installed_smoke.rb` and `read_snapshot.rb` from `/tmp/knowledge-sdk-p7-final-smoke` with installed-only GEM_PATH, no checkout -I/RUBYLIB/Bundler | Both: installed 18.0.0 CLI, 12 data routes, eight shells, five hashed assets / 98,291 bytes, sanitized logs and complete logical nonmutation. Logs `/tmp/knowledge-sdk-p7-minimum-final-package-smoke.log` and `/tmp/knowledge-sdk-p7-ruby/final-package-smoke.log`; sqlite3 1.3.13 / 2.9.6 respectively |
+| `DASHBOARD_INSTALLED_SMOKE=1 npm --prefix /tmp/knowledge-sdk-p7-installed-browser/optional/dashboard test -- --grep P7` on each installed runtime | Each: eight passed on four browser/viewport projects; minimum 1.0m, modern 50.6s. Logs `/tmp/knowledge-sdk-p7-minimum-final-package-browser.log` and `/tmp/knowledge-sdk-p7-ruby/final-package-browser.log`. Minimum rerun completed after the routing interruption. Copied test/tooling tree contains no core/companion lib directories and host asserts installed gem activation |
+| `ruby -c` changed/new Ruby files; `node --check` changed/new JS; manifest JSON parse; `git diff --check` | 51 Ruby files valid under Ruby 2.6, four JS modules valid; manifest JSON valid, 57 local links across 14 changed documents resolve; whitespace clean |
+
+Diagnostic corrections: the initial concurrent acceptance harnesses shared their
+default work directory despite separate report roots, causing synthetic duplicate
+IDs/broken links. Those runs are invalid evidence. Final harness commands use
+separate `--work-root` directories. Earlier partial timing/profile runs are also
+diagnostic only; only the final complete matrices below count toward release gates.
+
+The isolated full harnesses both passed: 7,724 base notes, ten Dataview blocks and
+2,000 stress operations. Minimum command:
+
+```sh
+ruby acceptance/run_acceptance.rb --run-id run_01M62Z82000000000000000000 --work-root /private/tmp/pkg-acceptance-p7-minimum-freeze --report-root /tmp/knowledge-sdk-p7-freeze-acceptance-reports
+```
+
+Modern uses the environment above, `bundle exec ruby`, run ID
+`run_01M62Z84200000000000000000`, work root
+`/private/tmp/pkg-acceptance-p7-modern-freeze`, report root
+`/tmp/knowledge-sdk-p7-ruby/freeze-acceptance-reports`. Logs are respectively
+`/tmp/knowledge-sdk-p7-minimum-freeze-harness.log` and
+`/tmp/knowledge-sdk-p7-ruby/freeze-harness.log`. Tracked reports remain unchanged.
+
+Final cache regressions also pass (6 / 39) with atomic external edits, same-inode/
+same-size edits with restored mtime, explicit clear, changed authority, overlapping
+old/new Capture versions and oversized inputs. Synthetic screenshot inspection of
+Chromium mobile and Firefox desktop confirmed readable independent Home sources,
+explicit unavailable domains and no overflow/overlap.
+
+The first complete resumed budget run (`/tmp/knowledge-sdk-p7-budget-delivered.json`)
+returned usable data in all 12 cells and proved nonmutation, but **failed** the
+concurrency-four latency gates: Finance p95 7.975332s and lab series 6.926428s
+against 5s. It is not passing performance evidence. Subsequent isolated cell
+profiles exposed repeated per-field arrays, unused SQL audit decoding and duplicate
+replay/materialization inside the HTTP consistency pair. Final code keeps all
+schema inputs, checks every reference, hashes fresh rows each time and reuses only
+request-local replay/position rows under matching content/catalog/authority keys.
+The scoped memo is bounded at 16 entries and is cleared on completion/error.
+
+An earlier sequential-warmup profile also showed 190,529,536 bytes of first
+concurrent heap growth. The runner now performs five warmup rounds at measured
+concurrency, explicitly reporting 5/20 warmup requests for concurrency 1/4. No
+latency, RSS, source, response, deadline or measured-sample limit was raised. Final
+focused concurrency-four cells after implementation freeze passed: Finance p95
+4.068389s / RSS growth 70,647,808 bytes; labs p95 4.264940s / RSS 31,047,680 bytes.
+Those cell profiles do not replace the final complete matrix.
+
+The new request-scope test proves a new HTTP request rebuilds replay and a hostile
+external SQLite edit between the consistency reads invalidates reuse and is
+revalidated as `finance_history_invalid`. Initial test setup attempted an ordinary
+SDK update; the append-only Finance guard correctly rejected it. The final test
+uses deliberate corruption of its synthetic fixture DB only.
+
+Frozen product code subsequently passed both 307-test / 3,682-assertion core
+suites and all browser/package checks above. A second complete candidate matrix
+(`/tmp/knowledge-sdk-p7-budget-verified-final.json`) passed 11/12 cells; Finance
+concurrency four remained over target at p95 5.111441s, so it is also failed evidence.
+The benchmark retained its full before-snapshot of every Dataset row in the same
+process throughout measurement. Performance helpers now retain the SHA256 of the
+**complete** logical schema/all-table/all-row representation, engine version and
+row counts instead. No logical coverage, workload or sample was removed. New
+regressions prove committed WAL inserts, same-count value changes, exact reverts
+and index/schema changes affect the digest correctly; both companion suites now
+pass 24 / 1,089. This releases verification-only row objects before measuring the
+host. Standard small-fixture snapshots retain their existing full-row interface.
+
+A third complete budget candidate, archived as
+`/tmp/knowledge-sdk-p7-budget-compact-before-native-time.json`, also passed 11/12:
+Capture concurrency four p95 was 1.013405s against 1s. Finance and lab concurrency
+four passed at 3.717180s / 3.136864s. It remains failed evidence. Fingerprint
+metadata comparisons now use native Time equality, retaining nanosecond precision
+without repeated numeric conversion. Both final core suites above include that
+change; the four cache regressions / 32 assertions also pass on both runtimes.
+
+The separately authorized real-Vault live Chromium smoke passed 16 desktop/mobile
+shell visits with zero overflow, API errors, JavaScript errors or external requests.
+No screenshots/traces were captured. Canonical note and logical Dataset digests
+matched before/after; restricted grants stayed disabled. Generic evidence remains
+in `/tmp/knowledge-sdk-p7-real-browser-summary.json` and
+`/tmp/knowledge-sdk-p7-real-browser-safety.json`. Initial diagnostic probes aborted
+startup reads by navigating immediately after login and correctly hit admission
+limits (429); the final smoke and synthetic timing test wait for startup reads to
+settle before navigation. Production guards are unchanged.
+
+### Final synthetic server budget matrix (Ruby 4.0.9)
+
+`/tmp/knowledge-sdk-p7-matrix-budget.json` and `.log`: all 12 cells passed;
+canonical/runtime hashes, directories and complete logical Dataset digest unchanged.
+Seed `dashboard-p0-v1`, as-of `2026-10-25T12:00:00Z`; workload 1,000 contacts,
+5,000 relationships, 1,000 Captures, 10,000 Finance events, 10,000 lab rows and
+1,000 notifications. Each cell has five warmup rounds and 30 measured requests.
+
+| Route | Workers | Median s | p95 s | Max s | RSS growth bytes |
+|---|---:|---:|---:|---:|---:|
+| /api/v1/contacts | 1 | 0.135498 | 0.306758 | 0.334555 | 0 |
+| /api/v1/contacts | 4 | 0.255006 | 0.339062 | 0.352125 | 0 |
+| /api/v1/contacts/top | 1 | 0.131498 | 0.150263 | 0.166674 | 0 |
+| /api/v1/contacts/top | 4 | 0.246905 | 0.592844 | 0.625593 | 0 |
+| /api/v1/captures | 1 | 0.130930 | 0.168842 | 0.204864 | 0 |
+| /api/v1/captures | 4 | 0.229847 | 0.281714 | 0.295948 | 0 |
+| /api/v1/notifications | 1 | 0.127987 | 0.162966 | 0.166586 | 0 |
+| /api/v1/notifications | 4 | 0.233879 | 0.748883 | 0.751614 | 0 |
+| /api/v1/finance/positions | 1 | 0.760198 | 1.149070 | 1.216081 | 0 |
+| /api/v1/finance/positions | 4 | 2.870276 | 3.467249 | 3.569253 | 2932736 |
+| /api/v1/health/labs/series | 1 | 0.677034 | 0.969416 | 1.163749 | 0 |
+| /api/v1/health/labs/series | 4 | 2.652924 | 3.854168 | 3.987491 | 0 |
+
+All 360 measured responses were HTTP 200 with usable bounded data, within 1 MiB.
+List p95 budgets remain 1s, ranking 2s, Finance/labs 5s; RSS growth remains
+128 MiB. The runner alone does not certify separate browser/runtime gates.
+
+The preceding native-Time candidate failed two cells (Capture 1.258168s and
+notifications 1.135121s at four workers), archived under
+`/tmp/knowledge-sdk-p7-budget-before-single-flight.{json,log}`. Overlapping
+fingerprint scans now share their in-flight observation; a later reader always
+starts a new scan. No TTL, completed-version cache or safety limit changed.
+Focused tests cover overlap, subsequent edits and releasing waiters on failure.
+
+### Final synthetic stress matrix (Ruby 4.0.9)
+
+`/tmp/knowledge-sdk-p7-matrix-stress.json` and `.log`: all 12 bounded-refusal
+cells passed, with unchanged files/directories and complete logical Dataset digest.
+Generated workload: 10,000 contacts, 50,000 relationships, 10,000 Captures,
+100,000 Finance events, 100,000 lab rows and 10,000 notifications. Combined
+Markdown/runtime inventory: 70,169 files / 413,535,425 bytes. All 360 measured
+responses were HTTP 200, `unavailable`, null data and `source_bound_reached`.
+**This proves bounded refusal, not usable 100,000-event Finance/lab report latency.**
+The graph alone exceeds the unchanged 50,000-file source bound. Setup used the
+existing Engine/proposal/Dataset/runtime APIs and retained the complete history.
+
+| Route | Workers | Median s | p95 s | Max s | RSS growth bytes |
+|---|---:|---:|---:|---:|---:|
+| /api/v1/contacts | 1 | 0.279305 | 0.603762 | 0.824821 | 0 |
+| /api/v1/contacts | 4 | 0.291212 | 0.367017 | 0.367198 | 0 |
+| /api/v1/contacts/top | 1 | 0.268000 | 0.418994 | 0.592544 | 32735232 |
+| /api/v1/contacts/top | 4 | 0.292650 | 0.550497 | 0.578752 | 0 |
+| /api/v1/captures | 1 | 0.273751 | 0.351120 | 0.470457 | 1114112 |
+| /api/v1/captures | 4 | 0.300182 | 0.357662 | 0.366394 | 0 |
+| /api/v1/notifications | 1 | 0.277696 | 0.429013 | 0.490914 | 0 |
+| /api/v1/notifications | 4 | 0.293210 | 0.321842 | 0.322162 | 8437760 |
+| /api/v1/finance/positions | 1 | 0.267035 | 0.359811 | 0.534724 | 0 |
+| /api/v1/finance/positions | 4 | 0.277479 | 0.372880 | 0.374954 | 0 |
+| /api/v1/health/labs/series | 1 | 0.270990 | 0.386713 | 0.430818 | 0 |
+| /api/v1/health/labs/series | 4 | 0.310732 | 0.498535 | 0.498659 | 0 |
+
+Each cell used five warmup rounds, 30 measured samples, 30s p95 refusal budget,
+1 MiB response bound and 128 MiB RSS-growth bound. No measured sample was omitted.
+
+### Browser timing diagnosis and correction
+
+The first complete Chromium desktop timing candidate met latency targets (first
+usable p95 0.946364s, terminal p95 13.254417s), but failed with repeated Activity
+HTTP 504 responses. It is failed evidence, archived in
+`output/playwright/p7-performance-before-activity-snapshot.json` and
+`/tmp/knowledge-sdk-p7-browser-performance-before-activity.log`. The next project
+was interrupted; Firefox projects were not run in that diagnostic candidate.
+
+Profiling exposed redundant full graph parsing in Timeline display/privacy lookup,
+reversal-availability hints and Dataset Activity registration labels. Typed Activity
+now passes the invocation's immutable graph and Capture Store through those paths.
+Audit, event, proposal and Dataset activity sources remain fresh invocation reads;
+no timeline result cache or timeout increase was introduced. Default Timeline and
+ReversalPlanner callers retain live repository construction. A new regression
+proves complete projection parity while rejecting any extra Repository construction.
+Focused Timeline/typed-read suites pass on both Rubies: 10 tests / 120 assertions,
+minimum 11.532152s, modern 14.787973s. A cold synthetic Activity HTTP probe changed
+from timeout/504 to partial/200; cold timing is diagnostic only.
+
+### Final synthetic browser timing
+
+`DASHBOARD_PERFORMANCE_PROFILE=budget npm --prefix optional/dashboard test -- --grep "P7 measured"`
+with modern Ruby environment and `RUBY=/tmp/knowledge-sdk-p7-ruby/install/bin/ruby`:
+**four passed (10.9m)**. Log `/tmp/knowledge-sdk-p7-browser-performance.log`;
+individual reports `output/playwright/p7-performance-<project>.json` are ignored
+synthetic artifacts. Each project builds the complete budget fixture, waits for
+initial reads to settle, runs five warmups then 30 measured Home reloads, and
+proves canonical/runtime file and complete logical Dataset nonmutation at teardown.
+All projects had zero API errors, JavaScript errors and external requests.
+
+| Browser / viewport | First median / p95 / max s | Terminal median / p95 / max s |
+|---|---|---|
+| chromium-desktop 141.0.7390.37 / 1440×900 | 0.214839 / 0.319597 / 0.516323 | 1.085904 / 1.382758 / 2.143719 |
+| chromium-mobile 141.0.7390.37 / 390×844 | 0.236868 / 0.311751 / 0.322068 | 1.106138 / 1.187650 / 1.192890 |
+| firefox-desktop 142.0.1 / 1440×900 | 0.525489 / 0.970102 / 1.103847 | 1.441418 / 2.696321 / 2.752879 |
+| firefox-mobile 142.0.1 / 390×844 | 0.447551 / 0.817483 / 0.827988 | 1.336799 / 1.711018 / 2.348402 |
+
+Targets remain first usable p95 ≤2s and all terminal p95 ≤30s. Ruby 4.0.9,
+Node 22.13.1, Playwright 1.56.1, Chromium 141.0.7390.37 and Firefox 142.0.1.
+The full server and browser timing matrices are measured on modern Ruby only;
+minimum-Ruby compatibility/security/browser/package checks are recorded separately.
+
+The final-code authorized real-Vault read smoke also passed: 16 routes, all HTTP
+200, with canonical note hashes and complete logical Dataset snapshot unchanged.
+Evidence `/tmp/knowledge-sdk-p7-real-handoff.log` and the generic
+`/tmp/knowledge-sdk-p7-real-read-summary.json`. No restricted grants, private
+fixture/screenshot or external request was introduced; history gaps remain explicit.
+
+### Final implementation recheck
+
+After in-flight scan coalescing and Activity snapshot propagation, both complete
+core suites pass **310 tests / 3,692 assertions**, companion suites **24 / 1,089**,
+and acceptance helpers **4 / 8**, with zero failures/errors/skips. The exact
+commands, exit codes, run IDs and isolated report/work roots are retained in
+`/tmp/knowledge-sdk-p7-handoff-{minimum,modern}-verification.json`; logs use the
+same prefix with `-root.log`, `-companion.log`, `-acceptance.log`, `-harness.log`.
+The command/environment table above records full suite timings.
+
+Both full synthetic harnesses pass **7,724 base notes / ten Dataview blocks /
+2,000 stress operations**:
+
+```sh
+ruby acceptance/run_acceptance.rb --run-id run_01M61YKHQY69CAAEWK6QEESGFE --work-root /private/tmp/pkg-acceptance-p7-handoff-minimum --report-root /tmp/knowledge-sdk-p7-handoff-minimum-reports
+```
+
+Modern uses the documented modern environment plus `bundle exec ruby`, run ID
+`run_01M61YKHQYGDM2M50RDCKVGFVP`, work root
+`/private/tmp/pkg-acceptance-p7-handoff-modern`, report root
+`/tmp/knowledge-sdk-p7-handoff-modern-reports`. No tracked acceptance report changed.
+
+Final local builds of both 18.0.0 gems on each runtime installed successfully.
+Core-only prefixes `/tmp/knowledge-sdk-p7-handoff-coreonly-{minimum,modern}` load
+18.0.0 with no web extras activated, and `kg dashboard serve` exits 2 with the
+explicit missing-companion message. Installed-only HTTP smoke again passes 12
+routes, eight shells, five hashed assets / 98,291 bytes and full nonmutation on
+each runtime; sqlite3 1.3.13 minimum / 2.9.6 modern. Build/install/core-only/HTTP
+logs: `/tmp/knowledge-sdk-p7-handoff-{minimum,modern}-package.log`. Installed browser
+runs each pass eight tests on four projects: minimum 58.3s / modern 50.7s, logs
+`/tmp/knowledge-sdk-p7-handoff-{minimum,modern}-installed-browser.log`.
+
+The first final source-browser runs each passed 71 cases but exposed an existing
+P6 test race at the 300s fake-clock backoff assertion: two parallel poll requests
+were counted before the second response/abort delivery settled. These failed runs
+remain in `/tmp/knowledge-sdk-p7-handoff-{minimum,modern}-browser-before-sync.log`.
+The test now waits for network idle before capturing each completed-cycle count.
+Production API/refresh code, cadence, timeouts and assertions are unchanged.
+Twelve repeated refresh tests (three per browser/viewport project) pass in 1.0m;
+log `/tmp/knowledge-sdk-p7-refresh-repeat.log`. Full source suites subsequently pass on both Rubies, as recorded below.
+
+### P7 handoff — complete
+
+Final source-browser suites both pass **72 cases**, with four explicit timing skips
+covered by the separate **four passing measured projects**. Minimum 4.8m / modern
+4.2m; logs `/tmp/knowledge-sdk-p7-handoff-{minimum,modern}-browser.log`. The test
+synchronization correction changes no production behavior. Required core suites,
+companion/security/nonmutation tests, acceptance helpers/full harnesses, installed
+HTTP/browser smokes, assets and runtime matrix all pass as recorded above.
+
+Final review: complete tracked diff and new sources/tests/docs inspected; Ruby/JS
+syntax, manifest JSON, local Markdown links, `git diff --check` and `git status`
+checked. Generated minimum-runtime `Gemfile.lock` moved to
+`/tmp/knowledge-sdk-p7-handoff-Gemfile.lock`; generated gems, report fixtures,
+profiles, SQLite files, credentials and real-Vault data remain outside tracked
+changes. Final documentation-only package builds use
+`/tmp/knowledge-sdk-p7-handoff-finaldocs-{minimum,modern}-{core,web}.gem`, with
+logs `/tmp/knowledge-sdk-p7-handoff-finaldocs-{minimum,modern}.log`.
+
+Limits remain explicit: stress is a safe source-bound refusal test, not a claim of
+usable 100,000-event report latency; full timing matrices were measured on modern
+Ruby only. Ruby 2.6 remains compatible with the documented legacy SQLite advisory
+caveat; modern validation uses patched sqlite3 2.9.6. Real-Vault smoke confirms read
+safety/UI behavior, not absent Finance/laboratory/schedule/interaction histories.
+Nothing creates missing history, changes Vault settings or grants restricted reads.
+
+Starting/ending revision remains `f07a5ef`; no commit/staging, release/tag,
+publication or deployment occurred. Preserve all uncommitted P7 source/docs/tests
+and the existing P6 implementation. Stop here at P7 handoff. F1–F7 remain outside
+this request; any further implementation/publication requires a separate user
+instruction. Suggested next session: review this uncommitted diff and the exact
+P7 evidence without starting deferred features or publishing artifacts.
 
 ### Template — copy for each implementation session
 

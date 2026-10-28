@@ -8,10 +8,24 @@ module KnowledgeActivity
   class Timeline
     DEFAULT_LIMIT = 20
 
+    class SnapshotRepository
+      def initialize(snapshot)
+        @snapshot = snapshot
+      end
+
+      def find(id)
+        @snapshot.record(id) || raise(KnowledgeGraph::EntityNotFound, "entity not found: #{id}")
+      end
+
+      def each_record(&block)
+        @snapshot.records(active_only: false).each(&block)
+      end
+    end
+
     attr_reader :source_warnings
 
     def initialize(vault_root:, clock: nil, event_store: nil, proposal_store: nil, event_bus: nil, cache: nil,
-                   dataset_reader: nil)
+                   dataset_reader: nil, graph_snapshot: nil, capture_store: nil)
       @vault_root = File.expand_path(vault_root.to_s)
       @clock = clock || -> { Time.now }
       @audit_log = KnowledgeGraph::AuditLog.new(vault_root: @vault_root)
@@ -20,7 +34,10 @@ module KnowledgeActivity
       @event_bus = event_bus
       @cache = cache == false ? nil : (cache || KnowledgeOrchestration::KnowledgeCache.new(vault_root: @vault_root, clock: @clock))
       @dataset_reader = dataset_reader
+      @graph_snapshot = graph_snapshot
+      @repository = SnapshotRepository.new(graph_snapshot) if graph_snapshot
       @source_warnings = []
+      @capture_store = capture_store || KnowledgeCapture::Store.new(vault_root: @vault_root, snapshot: true)
     end
 
     def latest(actor: nil, source: nil)
@@ -166,7 +183,7 @@ module KnowledgeActivity
     end
 
     def dataset_audits
-      @dataset_audits ||= StructuredDataset::ActivityAdapter.new(vault_root: @vault_root, reader: @dataset_reader).audits.freeze
+      @dataset_audits ||= StructuredDataset::ActivityAdapter.new(vault_root: @vault_root, reader: @dataset_reader, graph_snapshot: @graph_snapshot).audits.freeze
     rescue StructuredDataset::StorageUnavailable => error
       @source_warnings << error.code unless @source_warnings.include?(error.code)
       @dataset_audits = [].freeze
@@ -175,7 +192,8 @@ module KnowledgeActivity
     def build_activities
       event_map = event_assignments
       proposal_map = proposal_assignments
-      planner = ReversalPlanner.new(vault_root: @vault_root, audits: successful_audits)
+      planner = ReversalPlanner.new(vault_root: @vault_root, audits: successful_audits,
+        repository: @graph_snapshot ? repository : nil)
       successful_audits.map do |audit|
         base_event = event_map.dig(audit.fetch("id"), :base)
         events = event_map.dig(audit.fetch("id"), :events) || []
@@ -393,7 +411,7 @@ module KnowledgeActivity
           state: resulting_state(audit, record)
         }.reject { |_key, value| value.nil? }
       rescue KnowledgeGraph::Error
-        capture = KnowledgeCapture::Store.new(vault_root: @vault_root).find(id)
+        capture = @capture_store.find(id)
         { id: capture.id, kind: "capture", name: capture.title, state: capture.status }
       rescue KnowledgeCapture::Error
         { id: id, kind: "knowledge" }
@@ -420,7 +438,7 @@ module KnowledgeActivity
       audit.fetch("entity_ids", []).any? do |id|
         restricted_record?(repository.find(id))
       rescue KnowledgeGraph::Error
-        KnowledgeCapture::Store.new(vault_root: @vault_root).find(id).sensitivity == "restricted"
+        @capture_store.find(id).sensitivity == "restricted"
       end
     rescue KnowledgeGraph::Error
       false
@@ -545,7 +563,7 @@ module KnowledgeActivity
     end
 
     def capture_name(reference)
-      capture = KnowledgeCapture::Store.new(vault_root: @vault_root).find(reference)
+      capture = @capture_store.find(reference)
       capture.title
     rescue KnowledgeCapture::Error
       reference.to_s

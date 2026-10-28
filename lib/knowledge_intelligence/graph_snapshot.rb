@@ -59,6 +59,8 @@ module KnowledgeIntelligence
         result[record.path.sub(/\.md\z/, "")] = record.id
       end.freeze
       build_indexes(ordered)
+      self_record = @records_by_type.fetch("person", []).find { |record| record.active? && record["is_self"] == true }
+      @self_id = self_record && self_record.id
       payload = ordered.map(&:to_h)
       @digest = Digest::SHA256.hexdigest(Stable.json(payload)).freeze
       freeze
@@ -79,8 +81,7 @@ module KnowledgeIntelligence
     end
 
     def self_id
-      person = records(type: "person").find { |record| record["is_self"] == true }
-      person && person.id
+      @self_id
     end
 
     def resolve_link(value)

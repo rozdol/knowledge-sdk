@@ -79,7 +79,7 @@ module KnowledgeIntelligence
     end
 
     def finding(**attributes)
-      Finding.new({ analyzer: name }.merge(attributes))
+      Finding.new(**{ analyzer: name }.merge(attributes))
     end
   end
 

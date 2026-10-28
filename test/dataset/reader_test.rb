@@ -46,6 +46,23 @@ class StructuredDatasetReaderTest < Minitest::Test
     end
   end
 
+  def test_explicit_graph_snapshot_pins_registration_but_not_future_sqlite_reads
+    with_schema_vault do |root|
+      writer = dataset_engine(root)
+      created = writer.create("weight")
+      snapshot = KnowledgeIntelligence::GraphSnapshot.load(vault_root: root)
+      read = StructuredDataset::Reader.new(vault_root: root,
+        database_path: File.join(root, KnowledgeSDK::DATASET_PATH), graph_snapshot: snapshot)
+      assert_equal reader(root).list, read.list
+      writer.insert("weight", { observed_at: "2026-10-25T12:00:00Z", weight_kg: 71.5 })
+      assert_equal 1, read.query("weight").length
+      KnowledgeGraph::Engine.new(vault_root: root).execute(KnowledgeGraph::RenameEntity.new(
+        entity_id: created.fetch("dataset_id"), new_name: "Synthetic renamed weight"))
+      assert_equal snapshot.fetch(created.fetch("dataset_id")).name, read.describe("weight")["name"]
+      assert_equal "Synthetic renamed weight", reader(root).describe("weight")["name"]
+    end
+  end
+
   def test_readonly_connection_refuses_writes_and_reads_current_wal_snapshot
     with_schema_vault do |root|
       writer = dataset_engine(root)

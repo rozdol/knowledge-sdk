@@ -4,7 +4,8 @@ require_relative "operational_fixture"
 
 class OperationalReadsTest < Minitest::Test
   GRANTS = %w[orchestration:read notification:read graph:read].freeze
-  def typed(root, op, args = {}, grants: GRANTS, config: nil, zone: nil, local: nil, now: OperationalFixture::NOW)
+  def typed(root, op, args = {}, grants: GRANTS, config: nil, zone: nil, local: nil, now: OperationalFixture::NOW, **filters)
+    args = args.merge(filters)
     gateway = AgentPlatform.build(vault_root: root, clock: -> { now }, environment: "read_only",
       operational_reader_factory: -> { KnowledgeOrchestration::Inventory.new(vault_root: root, schedule_path: config, execution_timezone: zone, local_time: local) })
     agent = AgentPlatform::AgentIdentity.new(id: "inventory-reader", permissions: grants)

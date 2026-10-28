@@ -21,7 +21,7 @@ module AgentPlatform
       if operation == :activity && !@agent.permits?("graph:read") && !@agent.permits?("capture:read")
         return unavailable("not_available")
       end
-      return unavailable("source_bound_reached") unless within_read_budget?
+      return unavailable("source_bound_reached") unless within_read_budget?(activity: operation == :activity)
       @date = @services.parse_date(arguments["as_of"])
       send(operation)
     rescue KnowledgeCapture::Error, ArgumentError
@@ -44,10 +44,23 @@ module AgentPlatform
 
     private
 
-    def within_read_budget?
+    def within_read_budget?(activity: false)
       root = @services.vault_root
-      paths = Dir.glob(File.join(root, "**/*.md")) + Dir.glob(File.join(root, KnowledgeSDK::RUNTIME_PATH, "**/*.{json,jsonl}"))
-      paths.length <= 50_000 && paths.sum { |path| File.size(path) } <= 32 * 1024 * 1024
+      # Bound the sources this reader actually consumes. Graph/domain reads do
+      # not load proposal payloads, Engine receipts or operational history.
+      version = @services.read_source_version(@context)
+      paths = version ? [] : Dir.glob(File.join(root, "**/*.md"))
+      if activity
+        runtime = File.join(root, KnowledgeSDK::RUNTIME_PATH)
+        paths.concat([File.join(runtime, "audit.jsonl"),
+          File.join(runtime, "orchestration", "events.jsonl")].select { |path| File.file?(path) })
+        %w[proposals approvals submissions].each do |folder|
+          paths.concat(Dir.glob(File.join(runtime, "extraction", folder, "proposal_*.json")))
+        end
+      end
+      paths.length + (version ? version.files : 0) <= 50_000 && paths.sum { |path| File.size(path) } + (version ? version.bytes : 0) <= 32 * 1024 * 1024
+    rescue SystemCallError, InvalidArguments
+      false
     end
 
     def raw_snapshot
@@ -60,18 +73,20 @@ module AgentPlatform
 
     def snapshot
       return @snapshot if @snapshot
-      candidates = raw_snapshot.records(active_only: false).select { |record| visible?(record) }
-      # Remove structural records with any hidden/missing endpoint before deriving
-      # interactions, graph paths or scores. Iterate for structural dependencies.
-      loop do
-        ids = candidates.each_with_object({}) { |record, all| all[record.id] = true }
-        selected = candidates.reject do |record|
-          STRUCTURAL.include?(record.type) && reference_ids(record).any? { |id| !ids[id] }
+      @snapshot = @services.visible_snapshot(@context, raw_snapshot) do
+        candidates = raw_snapshot.records(active_only: false).select { |record| visible?(record) }
+        # Remove structural records with any hidden/missing endpoint before deriving
+        # interactions, graph paths or scores. Iterate for structural dependencies.
+        loop do
+          ids = candidates.each_with_object({}) { |record, all| all[record.id] = true }
+          selected = candidates.reject do |record|
+            STRUCTURAL.include?(record.type) && reference_ids(record).any? { |id| !ids[id] }
+          end
+          break if selected.length == candidates.length
+          candidates = selected
         end
-        break if selected.length == candidates.length
-        candidates = selected
+        KnowledgeIntelligence::GraphSnapshot.new(candidates)
       end
-      @snapshot = KnowledgeIntelligence::GraphSnapshot.new(candidates)
     end
 
     def reference_ids(record)
@@ -176,9 +191,10 @@ module AgentPlatform
 
     def top
       return unavailable("contact_schema_unsupported") unless supported_contacts?
-      items = people.reject { |person| person.id == snapshot.self_id }.map do |person|
-        entity(person).merge("interaction" => ranking(person))
-      end.select { |item| item.dig("interaction", "score") }
+      items = people.reject { |person| person.id == snapshot.self_id }.each_with_object([]) do |person, ranked|
+        signals = ranking(person)
+        ranked << entity(person).merge("interaction" => signals) if signals["score"]
+      end
       items.sort_by! { |item| [-item.dig("interaction", "score"), item["id"]] }
       return unavailable("interaction_signals_missing") if items.empty?
       result({ "items" => items.first(10), "formula" => "interaction-v1", "self_id" => snapshot.self_id },

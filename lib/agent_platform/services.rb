@@ -7,7 +7,7 @@ module AgentPlatform
     attr_reader :vault_root, :run_id, :actor_id, :clock, :event_bus
 
     def initialize(vault_root:, run_id:, actor_id: nil, clock: nil, event_bus: nil,
-                   notification_store: nil, dataset_engine_factory: nil, read_only: false, operational_reader_factory: nil)
+                   notification_store: nil, dataset_engine_factory: nil, read_only: false, operational_reader_factory: nil, read_source_cache: false)
       @vault_root = File.expand_path(vault_root.to_s).freeze
       @run_id = run_id.to_s.freeze
       @actor_id = actor_id && actor_id.to_s.freeze
@@ -17,7 +17,35 @@ module AgentPlatform
       @dataset_engine_factory = dataset_engine_factory
       @operational_reader_factory = operational_reader_factory
       @read_only = read_only
+      @read_scope_key = "agent_platform_read_scope_#{object_id}".to_sym
+      raise ArgumentError, "input caching requires read-only services" if read_source_cache && !read_only
+      @read_source_cache = read_source_cache ? ReadSourceCache.new(vault_root: @vault_root) : nil
       raise ArgumentError, "read-only services require a Dataset reader factory" if read_only && !dataset_engine_factory
+    end
+
+    # Explicit transport scope, never a cross-request result cache. Each typed
+    # read still opens a fresh Dataset transaction and verifies its input hash.
+    def with_read_scope
+      return yield unless @read_only
+      return yield if Thread.current[@read_scope_key]
+      Thread.current[@read_scope_key] = {}
+      begin
+        yield
+      ensure
+        Thread.current[@read_scope_key] = nil
+      end
+    end
+
+    def reuse_read_input(context, input_key)
+      cache = Thread.current[@read_scope_key]
+      return yield unless cache
+      agent = context.agent
+      authority = Value.canonical_json([agent.id, agent.permissions, agent.roles, agent.attributes, context.manifest.digest])
+      key = [authority, input_key]
+      return cache.fetch(key) if cache.key?(key)
+      value = yield
+      cache[key] = value if cache.length < 16
+      value
     end
 
     def graph_reader(context)
@@ -25,7 +53,23 @@ module AgentPlatform
     end
 
     def snapshot(context)
-      context.memoize(:graph_snapshot) { KnowledgeIntelligence::GraphSnapshot.load(vault_root: vault_root) }
+      context.memoize(:graph_snapshot) { @read_source_cache ? @read_source_cache.graph(version: read_source_version(context)) : KnowledgeIntelligence::GraphSnapshot.load(vault_root: vault_root) }
+    end
+
+    def read_source_version(context)
+      @read_source_cache && context.memoize(:read_source_version) { @read_source_cache.version }
+    end
+
+    def visible_snapshot(context, source, tag: "graph")
+      return yield unless @read_source_cache
+      agent = context.agent
+      key = Value.canonical_json([read_source_version(context).signature, tag, source.digest, agent.id, agent.permissions, agent.roles,
+        agent.attributes, context.manifest.public_contract])
+      @read_source_cache.projection(key) { yield }
+    end
+
+    def clear_read_sources
+      @read_source_cache.clear if @read_source_cache
     end
 
     def proposal_store(context = nil)
@@ -97,7 +141,7 @@ module AgentPlatform
 
     def dataset_engine(context)
       context.memoize(:dataset_engine) do
-        @dataset_engine_factory ? @dataset_engine_factory.call : StructuredDataset::Engine.new(
+        @dataset_engine_factory ? (@dataset_engine_factory.respond_to?(:arity) && @dataset_engine_factory.arity == 1 ? @dataset_engine_factory.call(snapshot(context)) : @dataset_engine_factory.call) : StructuredDataset::Engine.new(
           vault_root: vault_root, run_id: run_id, actor_id: actor_id,
           event_bus: @event_bus, clock: @clock
         )
@@ -124,7 +168,7 @@ module AgentPlatform
     end
 
     def capture_store(context)
-      context.memoize(:capture_store) { KnowledgeCapture::Store.new(vault_root: vault_root) }
+      context.memoize(:capture_store) { @read_source_cache ? @read_source_cache.captures(version: read_source_version(context)) : KnowledgeCapture::Store.new(vault_root: vault_root) }
     end
 
     def capture_search(context)

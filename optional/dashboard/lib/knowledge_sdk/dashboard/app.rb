@@ -17,7 +17,7 @@ module KnowledgeSDK
         @cursors = Cursors.new(clock: @clock)
         @bridge = Bridge.new(settings, clock: @clock)
         @sessions = Sessions.new(clock: @clock, permissions: settings.permissions,
-          on_revoke: ->(id) { @bridge.gateway.jobs.remove_agent(id); @cursors.remove_agent(id) })
+          on_revoke: ->(id) { @bridge.gateway.jobs.remove_agent(id); @cursors.remove_agent(id); @bridge.gateway.clear_read_sources })
         @source_key = SecureRandom.random_bytes(32)
         @gate, @active = Mutex.new, 0
       end

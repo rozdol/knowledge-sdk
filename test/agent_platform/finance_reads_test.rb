@@ -6,7 +6,8 @@ class FinanceReadsTest < Minitest::Test
   include FinanceTestSupport
   GRANTS = %w[graph:read dataset:read finance:read].freeze
 
-  def typed(root, name, arguments = {}, grants: GRANTS)
+  def typed(root, name, arguments = {}, grants: GRANTS, **filters)
+    arguments = arguments.merge(filters)
     gateway = AgentPlatform.build(vault_root: root, environment: "read_only", clock: -> { FinanceTestSupport::NOW })
     agent = AgentPlatform::AgentIdentity.new(id: "finance-reader", permissions: grants)
     invoke(gateway, agent, "kg.finance.#{name}", arguments)
@@ -16,6 +17,26 @@ class FinanceReadsTest < Minitest::Test
     response = typed(root, name, arguments, **options)
     assert response.success?, response.to_h.inspect
     response.payload
+  end
+
+  def test_lot_detail_bound_preserves_full_replay_quantities_basis_and_versions
+    with_finance do |root|
+      post_events(Array.new(300) { |index| event("BUY", date: "2026-01-01", quantity: "1", price: "2", external_event_id: "SYNTH-LOT-#{index}") })
+      expected = service.holdings(owner_id: OWNER, as_of: "2026-10-21").fetch("positions").first
+      result = payload(root, "positions", "owner_id" => OWNER, "as_of" => "2026-10-21")
+      item = result.fetch("data").fetch("items").first
+      assert_equal expected.fetch("quantity"), item.fetch("quantity")
+      assert_equal expected.fetch("cost_basis"), item.fetch("cost_basis")
+      assert_equal 300, item.fetch("lots_total")
+      assert_equal 200, item.fetch("lots_returned")
+      assert_equal expected.fetch("lots").first(200), item.fetch("lots")
+      assert_includes result.fetch("limitations"), "lot_details_bounded"
+      before = result.fetch("source_version")
+      post_events([event("BUY", date: "2026-01-02", quantity: "1", price: "2", external_event_id: "SYNTH-LOT-LAST")])
+      changed = payload(root, "positions", "owner_id" => OWNER, "as_of" => "2026-10-21")
+      refute_equal before, changed.fetch("source_version")
+      assert_equal "301.0", changed.dig("data", "items", 0, "quantity")
+    end
   end
 
   def test_transfer_fifo_exact_values_parity_and_paging_after_replay_without_writers

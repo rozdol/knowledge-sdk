@@ -50,7 +50,8 @@ module KnowledgeFinance
         end
         prepared.each { |row| Rows.validate_event!(row, current_catalog) }
         existing = service.rows(dataset)
-        fresh = prepared.reject { |row| existing.any? { |e| e["deduplication_key"] == row["deduplication_key"] } }
+        existing_keys = existing.each_with_object({}) { |row, keys| keys[row["deduplication_key"]] = true }
+        fresh = prepared.reject { |row| existing_keys.key?(row["deduplication_key"]) }
         Projection.new(events: existing + fresh, catalog: current_catalog)
       else
         prepared.each { |row| Rows.validate_observation!(row, service.catalog) }

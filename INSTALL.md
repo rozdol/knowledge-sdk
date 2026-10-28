@@ -8,6 +8,16 @@
 - Git and RubyGems for installation from the public repository.
 - Bundler for package development.
 - The `sqlite3` gem, installed as a runtime dependency, for Structured Dataset commands.
+- CSV, BigDecimal and REXML are explicit runtime gem dependencies, including on
+  Ruby versions where they are no longer bundled libraries.
+
+For modern Ruby, use sqlite3 2.9.6 or later within the supported `<3.0` range.
+The Ruby 2.6-compatible legacy driver remains admissible for compatibility, but
+is affected by upstream callback advisory GHSA-28hh-pr2h-2w89. The modern
+driver recommendation also includes the fix for GHSA-mwm8-39rw-8826.
+The SDK does not register SQLite scalar/aggregate callbacks or expose arbitrary
+SQL; compatibility with that driver is not a claim that it is free of advisories.
+Use a patched modern runtime/driver where possible.
 
 ## Install from the public repository
 

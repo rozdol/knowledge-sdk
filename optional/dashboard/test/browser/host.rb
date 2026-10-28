@@ -3,6 +3,10 @@
 # Synthetic test fixture only. No test controls or clock hooks enter the product.
 require "knowledge_sdk/dashboard"
 require "socket"
+require_relative "../read_snapshot"
+if ENV["DASHBOARD_INSTALLED_SMOKE"] == "1"
+  raise "installed product gems required" unless %w[knowledge-sdk knowledge-sdk-dashboard].all? { |name| Gem.loaded_specs[name] }
+end
 operator = File.realpath(ARGV.fetch(0))
 KnowledgeSDK.config_path = File.join(operator, "sdk-config.yml")
 vault = File.join(operator, "synthetic-independent-vault")
@@ -10,7 +14,7 @@ Dir.mkdir(vault)
 KnowledgeSDK::PluginRegistry.new.install("personal-crm", vault)
 engine = KnowledgeGraph::Engine.new(vault_root: vault, run_id: "run_00000000000000000000000001")
 [
-  ["person_00000000000000000000000002", "Ada Synthetic", ["Ada", "Αδά", "Ада"], "private"],
+  ["person_00000000000000000000000002", (ARGV.include?("--tenant-second") ? "Second tenant synthetic" : "Ada Synthetic"), ["Ada", "Αδά", "Ада"], "private"],
   ["person_00000000000000000000000003", "Synthetic <img src=x onerror=window.injected=true>", ["Unsafe"], "private"],
   ["person_00000000000000000000000004", "Hidden Synthetic", ["Secret"], "restricted"],
   ["person_00000000000000000000000005", "Other Synthetic", [], "private"]
@@ -57,14 +61,12 @@ log = File.open(File.join(operator, "host.log"), "w")
 app = KnowledgeSDK::Dashboard::App.new(settings, clock: clock, logger: log)
 metadata = { origin: settings.origin, secret: secret, vault: vault,
              files: Dir.glob(File.join(vault, "**", "*"), File::FNM_DOTMATCH).select { |path| File.file?(path) && (!(finance || health) || !path.start_with?(settings.dataset_path)) }.to_h { |path| [path, Digest::SHA256.file(path).hexdigest] } }
-metadata[:logical] = DashboardFinanceFixture.logical(vault) if finance
-metadata[:logical] = HealthReadFixture.logical(vault) if health
+metadata[:logical] = DashboardReadSnapshot.logical(settings.dataset_path) if finance || health
 server = KnowledgeSDK::Dashboard::Server.new(app, BindAddress: "127.0.0.1", Port: port,
   StartCallback: -> { File.write(File.join(operator, "fixture.json"), JSON.generate(metadata), mode: "w", perm: 0o600) },
   RequestTimeout: 10, AccessLog: [], Logger: WEBrick::Log.new(File::NULL, WEBrick::Log::FATAL))
 %w[INT TERM].each { |signal| Signal.trap(signal) { server.shutdown } }
 server.start
 app.close
-File.write(File.join(operator, "logical-after.json"), JSON.generate(DashboardFinanceFixture.logical(vault))) if finance
-File.write(File.join(operator, "logical-after.json"), JSON.generate(HealthReadFixture.logical(vault))) if health
+File.write(File.join(operator, "logical-after.json"), JSON.generate(DashboardReadSnapshot.logical(settings.dataset_path))) if finance || health
 log.close

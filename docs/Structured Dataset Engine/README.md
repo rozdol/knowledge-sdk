@@ -198,3 +198,15 @@ indexes and parent approval/audit linkage. See [Finance Plugin](../Finance%20Plu
 
 Column regular expressions serialize their declared source rather than repeatedly wrapping compiled
 anchors. Definition JSON round trips are stable; coercion remains fully anchored.
+
+A trusted read host may supply `graph_snapshot:` to Reader to pin Dataset
+registration metadata to its current immutable graph input. This prevents a full
+Vault parse on every paged query. It does not cache SQLite rows or storage state;
+new read transactions still see committed WAL changes. Without that explicit
+snapshot Reader and Engine retain live registration lookup. Dashboard creates a
+reader per Gateway context and performs source-version checks around each report.
+
+Definition indexes its immutable columns by name for row decoding. String-keyed
+SQLite rows are copied natively, then only BOOLEAN/JSON values require conversion;
+legacy integer/symbol keys keep the normalizing path. This changes lookup cost
+without changing coercion, reserved-column retention, input ownership or order.

@@ -397,14 +397,19 @@ test('P6 refresh uses visible-tab polls, backoff, source invalidation and logout
   });
   await page.clock.runFor(31000);
   await expect(page.getByText('Refresh is delayed.', { exact: false })).toBeVisible();
+  // A poll cycle starts two fetches. Await both responses/abort delivery before
+  // counting the completed cycle or advancing its next backoff interval.
+  await page.waitForLoadState('networkidle');
   const first = polls;
   await page.clock.runFor(58000); expect(polls).toBe(first);
   await page.clock.runFor(4000);
   await expect.poll(() => polls).toBeGreaterThan(first);
+  await page.waitForLoadState('networkidle');
   const second = polls;
   await page.clock.runFor(118000); expect(polls).toBe(second);
   await page.clock.runFor(4000);
   await expect.poll(() => polls).toBeGreaterThan(second);
+  await page.waitForLoadState('networkidle');
   const third = polls;
   await page.clock.runFor(298000); expect(polls).toBe(third);
   fail = false;

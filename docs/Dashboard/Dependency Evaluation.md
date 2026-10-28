@@ -160,3 +160,26 @@ it is not a substitute for P1 nonmutation tests of the proposed SDK reader.
 
 P0 changes none of those subsystems. The linked architecture/API documents specify
 which owning phase must address each gap before exposing it to the browser.
+
+## P7 authorized runtime and advisory verification (2026-10-28)
+
+The operator subsequently authorized public dependency fetching. ruby-lang.org's
+stable download page identified Ruby 4.0.9; the downloaded source archive's SHA256
+was `c35350682ff050b79702d57ade4516e7336063f510155d19fb2fb5b3f3909511`.
+It was built in a temporary prefix with OpenSSL 3 and libyaml 0.2.5, without YJIT,
+DTrace or installed documentation. No system runtime was replaced.
+
+The pinned six companion gems remain unchanged. OSV's public batch API returned
+no listed advisories for those versions, CSV 3.3.5, BigDecimal 4.0.1, REXML 3.4.4
+or sqlite3 2.9.6 at review time. sqlite3 1.7.3 had callback advisories
+GHSA-28hh-pr2h-2w89 and GHSA-mwm8-39rw-8826; final modern verification uses 2.9.6.
+The core's sqlite3 range is now `>=1.3,<3.0` so it can select that patched driver
+while retaining Ruby 2.6 support. The legacy 1.3.13 driver is affected by the first
+advisory. SDK code registers no scalar/aggregate callbacks and exposes no arbitrary
+SQL; minimum-Ruby execution is compatibility evidence, not an advisory-free claim.
+See INSTALL for the recommendation to use a patched modern runtime.
+
+CSV, BigDecimal and REXML are explicit core gem dependencies because modern Ruby
+ships them separately. Development minitest stays below 5.27 (mock extraction),
+with 5.26.2 on Ruby 4 and the existing 5.11.3 on Ruby 2.6. Exact execution/build/
+installed-browser evidence and remaining gates belong to Progress.

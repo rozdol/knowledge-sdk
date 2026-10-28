@@ -94,3 +94,25 @@ ruby "validators/personal_crm/validate_vault.rb"
 ```
 
 The Phase 7 suite includes Gateway, manifest, policy, session, adapter, plugin, job, golden-scenario, compatibility, security, regression, and scale tests.
+
+## Read-only host input reuse
+
+`AgentPlatform.build` keeps live, uncached SDK behavior by default. A trusted read
+host may opt into `read_only_services: true, read_source_cache: true` and supply
+its nonmigrating `dataset_engine_factory`. A zero-argument factory remains supported;
+a one-argument factory receives the current immutable graph snapshot and may pass
+it as Reader's `graph_snapshot:` registration input. This does not expose a writer.
+
+The bounded graph/Capture input cache validates content and authority on each
+invocation; see [Dashboard Architecture](../Dashboard/Architecture.md). Cached
+projections bind the invocation's content version as well as identity, grants,
+roles, attributes and manifest contract. `gateway.clear_read_sources` clears them.
+`gateway.with_read_scope { ... }` additionally permits at most 16 input/replay
+memos inside one explicit read-only transport request, cleared in ensure. Finance
+rereads and hashes all calculation inputs before reusing a validated Service under
+the matching catalog/authority key. Neither API caches reports across requests,
+changes permission checks, initializes missing storage or authorizes execution.
+
+Typed Finance positions/P&L are 1.1.0 with explicitly bounded optional lot detail;
+other typed Finance reads remain 1.0.0. See the [Dashboard API Contract](../Dashboard/API%20Contract.md)
+for full replay, completeness metadata and cursor-version semantics.

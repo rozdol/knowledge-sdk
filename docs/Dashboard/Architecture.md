@@ -1,7 +1,7 @@
 # Dashboard architecture — P0 contract
 
 Status: accepted design, 2026-10-25. Inspected revision: `324aed9`.
-P0 established this design. P1-P4 implement the host, browser and typed
+P0 established this design. P1-P6 implement the host, browser and typed
 Contacts/Capture/Activity/Finance/laboratory/operational reads; P7 remains the integrated release-verification phase. Finance injects the
 nonmigrating Reader and a policy-visible SnapshotCatalog into the existing Service.
 Each report pins SQLite reads, loads complete permitted history before account
@@ -277,11 +277,48 @@ to 527,040 minutes (366 days). Otherwise next due/timezone/worker health are unk
 Configured/enabled does not imply running. Do not alter recurrence or deduplication
 semantics. Medication schedules and external calendar events remain separate.
 
-No cross-request derived report cache in the first release. Per-request memoization
-and immutable read snapshots are allowed. Internally detect graph/Capture file
-drift via stable content fingerprints, Dataset drift through the same open
-connection's `PRAGMA data_version` across read transactions plus catalog/version
-checks, and runtime drift via content watermarks. Main-file mtime alone misses WAL
+No cross-request derived report cache in the first release. The Dashboard host
+keeps one immutable graph input snapshot, one Capture input snapshot and at most
+eight policy-scoped input projections in process memory. Projection keys include
+source content, identity, grants, roles, attributes and the full manifest contract;
+revocation clears these inputs with jobs/cursors. Query results and Dataset/runtime
+rows are never shared across requests through this cache. Each Dataset reader receives the current
+immutable graph registration snapshot, avoiding repeated full-Vault parses within
+paged queries while retaining fresh SQLite read transactions. Other SDK callers remain uncached unless
+explicitly opting into read-only Services input caching.
+
+Activity passes the same immutable graph/Capture input through Timeline lookup,
+reversal-availability hints and Dataset registration labels. Audit, event, proposal
+and Dataset activity sources remain invocation-local reads; this does not cache a
+timeline result or change the HTTP deadline.
+
+Each invocation checks all Markdown paths and SHA256 content fingerprints, bounded
+at 50,000 files/32 MiB. Per-file digest reuse requires unchanged device/inode/size
+and nanosecond mtime **and ctime**; coarse ctime forces content hashing. Restoring
+mtime alone cannot conceal an edit. Overlapping readers share only an in-flight
+scan; its completion releases all waiters, including on failure. A reader arriving
+after completion starts a new scan: no TTL or completed-version reuse is allowed.
+Construction rechecks the content version
+before publishing a snapshot. Activity additionally bounds its consumed audit,
+event and extraction proposal/approval/submission files; unrelated readers do not
+count retained runtime history they never load. No safety bound is increased.
+Per-request memoization and immutable read snapshots are allowed. The HTTP
+consistency pair has an explicit read-only, thread-scoped memo (at most 16 entries,
+cleared in ensure, including timeout/error). Finance may reuse its validated
+Service/replay and at most four position projections inside that one request only
+when a **fresh** SQLite read has identical full calculation-row content and the
+same visible catalog, identity, grants, roles, attributes and manifest digest.
+Changed inputs replay/validate again; nothing carries into the next request.
+SQL projections retain every schema field plus row/evidence IDs and omit unused
+SQL audit columns. Clinical reference checks still examine every non-audit field. Internally detect graph/Capture file
+drift via stable content fingerprints, Dataset drift through complete permitted
+input watermarks from consistent SQLite read transactions plus catalog/version
+checks, and runtime drift via content watermarks. Dataset rows are reread rather
+than cached; any future cross-request SQL input cache must track the same open
+connection's `PRAGMA data_version` across transactions as well as catalog/version
+checks. Finance hashes every complete queried calculation
+row set in its fixed query/schema order within one invocation; that watermark does
+not reuse a previous report or skip replay/validation. Main-file mtime alone misses WAL
 commits. Bind multiple sources, compare permitted dependencies before/after, retry once, then return
 `partial` with `source_changed` and suppress inconsistent totals. A source too large
 to fingerprint within budget returns unavailable; do not silently use stale data.
@@ -320,8 +357,8 @@ uses no writer. Fixtures must include:
 Budget dataset: 1,000 entities, 5,000 relationships, 1,000 Captures, 10,000 Finance
 events, 10,000 lab rows and 1,000 runtime records; stress fixture scales graph/
 Capture/runtime counts 10x and Finance/lab rows to 100,000 each. No real fixtures.
-Measure on a documented machine/Ruby/browser with warm filesystem, cache disabled,
-five warmups then 30 samples, concurrency 1 and 4, reporting median/p95/max and RSS
+Measure on a documented machine/Ruby/browser with warm filesystem, report caching disabled (bounded immutable input snapshots enabled),
+five warmup rounds then 30 samples, concurrency 1 and 4 (5/20 warmup requests), reporting median/p95/max and RSS
 delta. Proposed release gates: bounded search/list p95 <=1s; contact ranking <=2s;
 10,000-row Finance replay/lab series <=5s; 100,000-row reports finish within the
 30s hard deadline or return explicit bounded/unavailable results. No fabricated

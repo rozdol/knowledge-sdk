@@ -6,15 +6,17 @@ import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
-async function runHost(use, finance = false, health = false, operations = false) {
+async function runHost(use, finance = false, health = false, operations = false, secondTenant = false, performanceProfile = null) {
     const dir = await mkdtemp(join(tmpdir(), 'kg-dashboard-browser-'));
-    const child = spawn(process.env.RUBY || 'ruby', ['-I' + join(repo, 'lib'), '-I' + join(repo, 'optional/dashboard/lib'), join(repo, 'optional/dashboard/test/browser/host.rb'), dir, ...(finance ? ['--finance'] : []), ...(health ? ['--health'] : []), ...(operations ? ['--operations'] : [])], { env: process.env });
+    const script = performanceProfile ? 'optional/dashboard/test/performance/browser_host.rb' : 'optional/dashboard/test/browser/host.rb';
+    const arguments_ = performanceProfile ? [dir, performanceProfile] : [dir, ...(finance ? ['--finance'] : []), ...(health ? ['--health'] : []), ...(operations ? ['--operations'] : []), ...(secondTenant ? ['--tenant-second'] : [])];
+    const child = spawn(process.env.RUBY || 'ruby', ['-I' + join(repo, 'lib'), '-I' + join(repo, 'optional/dashboard/lib'), join(repo, script), ...arguments_], { env: process.env });
     let diagnostics = '';
     child.stderr.on('data', data => { diagnostics += data; });
     const exited = new Promise(resolveExit => child.once('exit', (code, signal) => resolveExit({ code, signal })));
     let metadata;
     try {
-      for (let attempt = 0; attempt < 300; attempt++) {
+      for (let attempt = 0; attempt < (performanceProfile ? 10000 : 300); attempt++) {
         try { metadata = JSON.parse(await readFile(join(dir, 'fixture.json'), 'utf8')); break; }
         catch {
           if (child.exitCode !== null) throw new Error('Synthetic host failed: ' + diagnostics);
@@ -41,7 +43,10 @@ export const test = base.extend({
   host: async ({}, use) => runHost(use),
   financeHost: async ({}, use) => runHost(use, true),
   healthHost: async ({}, use) => runHost(use, false, true),
-  operationalHost: async ({}, use) => runHost(use, false, false, true)
+  operationalHost: async ({}, use) => runHost(use, false, false, true),
+  integratedHost: async ({}, use) => runHost(use, true, true, true),
+  performanceHost: async ({}, use) => runHost(use, true, false, false, false, process.env.DASHBOARD_PERFORMANCE_PROFILE || "budget"),
+  pairedHosts: async ({}, use) => runHost(first => runHost(second => use({ first, second }), false, false, false, true))
 });
 export { expect };
 export async function login(page, host, path = '/') {

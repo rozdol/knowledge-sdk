@@ -323,7 +323,7 @@ and remaining gaps.
 
 The ordinary Gateway registrar also exposes `kg.finance.scopes`, `net_worth`,
 `positions`, `liabilities`, `transactions` and `pnl` (all under `kg.finance.`),
-version 1.0.0. These are read-only typed contracts requiring Finance, Dataset and
+positions/P&L version 1.1.0 and other reads version 1.0.0. These are read-only typed contracts requiring Finance, Dataset and
 Graph read grants. They keep the existing conversational capability unchanged.
 The Dashboard injects a nonmigrating Reader and visible catalog into Service,
 preserves complete owner replay before account selection/display paging, and
@@ -332,3 +332,26 @@ and account identifiers are excluded. Missing history/storage is unavailable;
 missing marks/basis/FX retain the existing null/partial report semantics.
 See [Dashboard API Contract](../Dashboard/API%20Contract.md) for filters, deadlines,
 restricted-grant requirements, safe field projection and inclusive UTC dates.
+
+Typed positions/P&L bound optional FIFO lot detail to 200 entries across the
+response. Truncated arrays expose `lots_total` and `lots_returned`; completeness
+includes `lot_details_bounded`. All aggregate values still use complete replay.
+Replay tracks the single-direction lot invariant incrementally, preserving explicit
+opposite-position rejection and FIFO transfer/close semantics. The typed reader
+opts into Service's `cache_projections: true` only over its immutable, transaction-
+pinned rows: at most four owner/timestamp projections live within that one Service.
+Ordinary Service instances default to fresh projections and continue seeing writes.
+
+SnapshotCatalog reuses asset contract digests only for its pinned immutable graph
+input. Typed reads also reuse at most 2,048 parsed reference strings within one
+invocation and hash the entire decoded row set for source-drift checks. Neither
+optimization skips per-event validation, authorizes extra references or retains
+report results across requests.
+
+The Dashboard's consistency pair may reuse that Service and its position rows
+within one explicit HTTP read scope after each fresh Dataset read matches the
+complete calculation-input hash and current catalog/authority key. The bounded
+scope is cleared on completion or error and is never reused by the next request.
+Every schema field remains in replay; unused SQL audit columns are not selected.
+Projection also keeps at most 128 parsed event timestamps during a replay; exact
+ordering/cutoffs and per-event validation are unchanged.

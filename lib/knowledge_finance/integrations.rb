@@ -31,6 +31,12 @@ module KnowledgeFinance
   class SnapshotCatalog < Catalog
     def initialize(snapshot)
       @snapshot = snapshot
+      @contract_digests = {}
+    end
+
+    # Contract terms are immutable for this catalog's pinned graph input.
+    def contract_digest(id)
+      @contract_digests[id] ||= super
     end
 
     def records(type)

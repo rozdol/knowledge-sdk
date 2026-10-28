@@ -214,11 +214,11 @@ class KnowledgeCaptureBookmarkTest < Minitest::Test
         fetch_status: "succeeded", fetched_at: FIXED_TIME.iso8601
       ))
       result = KnowledgeCapture::CaptureProposalBuilder.new(
-        vault_root: root, clock: -> { FIXED_TIME }, bookmark_fetcher: FakeFetcher.new(
+        vault_root: root, clock: -> { FIXED_TIME }, bookmark_fetcher: FakeFetcher.new({
           "status" => "succeeded", "final_url" => "https://new.example/page",
           "canonical_url" => "https://new.example/page", "content_excerpt" => "Same synthetic page content.",
           "content_hash" => digest, "title" => "Moved URL", "content_type" => "text/html"
-        )
+        })
       ).create(
         "source_type" => "chat", "content" => "Save this page: https://new.example/page",
         "captured_at" => (FIXED_TIME + 30).iso8601

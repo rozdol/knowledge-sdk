@@ -20,21 +20,26 @@ module AgentPlatform
     private
 
     def visible_captures
-      @visible_captures ||= @services.capture_store(@context).all.select do |item|
-        item.status != "deleted" && (item.sensitivity != "restricted" || @agent.permits?("capture:restricted"))
-      end.map do |item|
-        data = Value.mutable(item.data)
-        %w[title topics tags user_note description content_excerpt author_name collections].each do |field|
-          next unless data[field]
-          data[field] = data[field].is_a?(Array) ? data[field].map { |value| text(value, 10_000) }.reject(&:empty?) : text(data[field], 10_000)
-        end
-        %w[related_entities related_contacts related_projects promoted_to].each do |field|
-          data[field] = Array(data[field]).each_with_object([]) do |reference, ids|
-            id = raw_snapshot.resolve_link(reference) || (reference.match?(IDS) && reference)
-            ids << id if id && snapshot.record(id)
+      return @visible_captures if @visible_captures
+      captures = @services.capture_store(@context).all
+      source = snapshot
+      @visible_captures = @services.visible_snapshot(@context, source, tag: "captures") do
+        captures.select do |item|
+          item.status != "deleted" && (item.sensitivity != "restricted" || @agent.permits?("capture:restricted"))
+        end.map do |item|
+          data = Value.mutable(item.data)
+          %w[title topics tags user_note description content_excerpt author_name collections].each do |field|
+            next unless data[field]
+            data[field] = data[field].is_a?(Array) ? data[field].map { |value| text(value, 10_000) }.reject(&:empty?) : text(data[field], 10_000)
           end
-        end
-        KnowledgeCapture::ReadProjection.new(capture: item, data: data, body: rendition(item.body))
+          %w[related_entities related_contacts related_projects promoted_to].each do |field|
+            data[field] = Array(data[field]).each_with_object([]) do |reference, ids|
+              id = raw_snapshot.resolve_link(reference) || (reference.match?(IDS) && reference)
+              ids << id if id && snapshot.record(id)
+            end
+          end
+          KnowledgeCapture::ReadProjection.new(capture: item, data: data, body: rendition(item.body))
+        end.freeze
       end
     end
 
@@ -121,6 +126,7 @@ module AgentPlatform
       source = dataset_source_allowed ? ActivityReadSource.new(reader, dataset_ids) : ActivityReadSource.new(EmptyActivitySource.new, [])
       timeline = KnowledgeActivity::Timeline.new(vault_root: @services.vault_root,
         clock: @services.clock, cache: false, dataset_reader: source,
+        graph_snapshot: raw_snapshot, capture_store: @services.capture_store(@context),
         proposal_store: KnowledgeExtraction::ProposalReader.new(vault_root: @services.vault_root))
       projected = timeline.all
       warnings.concat(timeline.source_warnings) if dataset_source_allowed
@@ -156,19 +162,25 @@ module AgentPlatform
       def activity_records; []; end
     end
 
-    def audit_references(value)
+    def audit_references(value, found = [])
       case value
-      when Hash then value.values.flat_map { |item| audit_references(item) }
-      when Array then value.flat_map { |item| audit_references(item) }
+      when Hash then value.each_value { |item| audit_references(item, found) }
+      when Array then value.each { |item| audit_references(item, found) }
       when String
-        prefixes = @reference_prefixes ||= begin
-          registry = KnowledgeGraph::SchemaRegistry.new(vault_root: @services.vault_root)
-          registry.keys.map { |key| registry.fetch(key).id_prefix } + ["capture"]
+        @audit_reference_strings ||= {}
+        matches = @audit_reference_strings[value]
+        unless matches
+          prefixes = @reference_prefixes ||= begin
+            registry = KnowledgeGraph::SchemaRegistry.new(vault_root: @services.vault_root)
+            registry.keys.map { |key| registry.fetch(key).id_prefix } + ["capture"]
+          end
+          matches = value.include?("_") ? value.scan(/[a-z][a-z0-9-]*_[0-9A-HJKMNP-TV-Z]{26}/).select { |id| prefixes.include?(id.split("_", 2).first) } : []
+          matches.concat(value.scan(WIKI).flatten.map { |link| raw_snapshot.resolve_link("[[#{link}]]") || "missing" }) if value.include?("[[")
+          @audit_reference_strings[value] = matches.freeze if @audit_reference_strings.length < 2048
         end
-        ids = value.scan(/[a-z][a-z0-9-]*_[0-9A-HJKMNP-TV-Z]{26}/).select { |id| prefixes.include?(id.split("_", 2).first) }
-        ids + value.scan(WIKI).flatten.map { |link| raw_snapshot.resolve_link("[[#{link}]]") || "missing" }
-      else []
+        found.concat(matches)
       end
+      found
     end
   end
 end

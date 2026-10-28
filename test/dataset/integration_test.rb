@@ -71,8 +71,8 @@ class StructuredDatasetIntegrationTest < Minitest::Test
       assert JSON.parse(replay_output).dig("results", 0, "replayed")
       assert_equal 1, dataset_engine(root).stats("blood_pressure").fetch("row_count")
       graph_text = Dir.glob(File.join(root, "Datasets/*.md")).map { |path| File.read(path) }.join
-      refute_includes graph_text, "128"
-      refute_includes graph_text, "81"
+      refute_match(/^(?:systolic|diastolic|pulse|observed_at):/, graph_text)
+      refute_match(/(?<![A-Za-z0-9])(128|81)(?![A-Za-z0-9])/, graph_text)
     end
   end
 

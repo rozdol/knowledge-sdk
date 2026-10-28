@@ -124,6 +124,14 @@ The registered kg.activity.list 1.0.0 requires activity:read plus source permiss
 It projects the existing Timeline with cache:false and a nonmigrating Dataset
 reader and a narrow KnowledgeExtraction::ProposalReader. ProposalStore shares the
 read-format implementation, while the injected reader exposes no save/approve API.
+
+The typed read passes its immutable graph input and Capture Store into Timeline.
+Display/privacy lookup, reversal-availability hints and Dataset registration labels
+use that same graph input, avoiding repeated full-Vault parsing. Dataset activity,
+audit, event and proposal sources are still read for the invocation; no timeline
+result is shared across requests. Ordinary Timeline callers retain live repository
+construction unless explicitly supplying `graph_snapshot:`. Injecting a snapshot
+does not grant approval or execution authority.
 Hidden/redacted and unknown-provenance items are excluded before search or
 paging. It exposes no reversal/approval data. Dataset registration history is
 supported; historical row changes remain omitted with explicit incomplete coverage

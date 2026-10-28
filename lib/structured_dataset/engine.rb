@@ -6,11 +6,18 @@ require "time"
 
 module StructuredDataset
   class Registry
-    def initialize(vault_root:)
+    SnapshotRegistration = Struct.new(:id, :data, :relative_path)
+    def initialize(vault_root:, graph_snapshot: nil)
       @vault_root = Pathname.new(vault_root).expand_path
+      @graph_snapshot = graph_snapshot
     end
 
     def all
+      if @graph_snapshot
+        return @graph_snapshot.records(type: "dataset").map do |record|
+          SnapshotRegistration.new(record.id, record.data, record.path).freeze
+        end.sort_by { |record| [record.data["dataset_slug"].to_s, record.id] }.freeze
+      end
       records = []
       repository.each_record do |record|
         records << record if record.type == "dataset" && record.data["record_status"] == "active"

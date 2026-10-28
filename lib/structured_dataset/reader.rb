@@ -11,8 +11,8 @@ module StructuredDataset
       "sde_activity" => %w[activity_id dataset_id action row_id created_at actor_id source observation_id proposal_id approval_id run_id]
     }.freeze
 
-    def initialize(vault_root:, database_path:, clock: nil)
-      @registry = Registry.new(vault_root: vault_root)
+    def initialize(vault_root:, database_path:, clock: nil, graph_snapshot: nil)
+      @registry = Registry.new(vault_root: vault_root, graph_snapshot: graph_snapshot)
       @database = Database.new(vault_root: vault_root, path: database_path, clock: clock)
       @connection_key = "structured_dataset_reader_#{object_id}".to_sym
     end

@@ -20,10 +20,12 @@ module KnowledgeFinance
       raise InvalidFinance, "only fifo cost basis is currently supported" unless cost_basis == "fifo"
       @catalog = catalog.snapshot
       cutoff = as_of && Time.iso8601(as_of.to_s)
-      @events = events.select { |e| !cutoff || Time.iso8601(e.fetch("effective_at")) <= cutoff }
-      @events = @events.sort_by { |e| [Time.iso8601(e.fetch("effective_at")), e.fetch("sequence", 0), e.fetch("event_id")] }
+      @event_times = {}
+      @events = events.select { |e| !cutoff || event_time(e.fetch("effective_at")) <= cutoff }
+      @events = @events.sort_by { |e| [event_time(e.fetch("effective_at")), e.fetch("sequence", 0), e.fetch("event_id")] }
       @events.each { |event| Rows.validate_event!(event, @catalog) }
       @lots = Hash.new { |h, k| h[k] = [] }
+      @lot_directions = {}
       @cash = Hash.new { |h, k| h[k] = BigDecimal("0") }
       @debts = {}
       @returns = []
@@ -55,6 +57,13 @@ module KnowledgeFinance
     end
 
     private
+
+    def event_time(value)
+      return @event_times[value] if @event_times.key?(value)
+      parsed = Time.iso8601(value)
+      @event_times[value] = parsed if @event_times.length < 128
+      parsed
+    end
 
     def replay
       ids = events.map { |e| e.fetch("event_id") }
@@ -102,7 +111,10 @@ module KnowledgeFinance
       @fees << component(event, fee) unless fee.zero?
       if OPEN_LONG.include?(op) || op == "OPEN_SHORT"
         sign = op == "OPEN_SHORT" ? -1 : 1
-        raise InvalidFinance, "close the opposite position explicitly first" if @lots[key].any? { |l| l[:quantity] * sign < 0 }
+        # A position cannot contain both long and short lots. Track that invariant
+        # incrementally rather than rescanning every prior lot on every opening.
+        raise InvalidFinance, "close the opposite position explicitly first" if @lot_directions[key] && @lot_directions[key] != sign
+        @lot_directions[key] = sign unless quantity.zero?
         @lots[key] << { quantity: quantity * sign, price: price, event_id: event["event_id"], opened_at: event["effective_at"] }
         unless op == "OPENING_BALANCE"
           @cash[cash_key] += accounting.opening_cash(quantity * multiplier, price, sign)
@@ -175,6 +187,7 @@ module KnowledgeFinance
         needed -= used
       end
       @lots[key].reject! { |lot| lot[:quantity].zero? }
+      @lot_directions.delete(key) if @lots[key].empty?
       result
     end
 
@@ -189,9 +202,11 @@ module KnowledgeFinance
       else
         transferred = @transfers.delete(event["transfer_id"])
         raise InvalidFinance, "transfer out must precede transfer in" unless transferred
-        if @lots[key].any? { |lot| transferred.any? { |incoming| lot[:quantity] * incoming[:quantity] < 0 } }
+        incoming_direction = transferred.first && (transferred.first[:quantity] <=> 0)
+        if @lot_directions[key] && incoming_direction && @lot_directions[key] != incoming_direction
           raise InvalidFinance, "transfer cannot implicitly close an opposite position"
         end
+        @lot_directions[key] = incoming_direction if incoming_direction && incoming_direction != 0
         @lots[key].concat(transferred)
       end
     end

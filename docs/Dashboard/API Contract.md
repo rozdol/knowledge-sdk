@@ -32,6 +32,8 @@ separators/traversal/NUL and invalid UTF-8. Arbitrary attachment reads are exclu
 | Finance report/lab series deadline | 30s; no hidden synchronous work beyond it |
 | Graph traversal | depth default 1, max 2; max 100 nodes and 200 edges |
 | Series | <=1000 returned points per compatible series, <=10 series per response |
+| Graph/Capture inputs | <=50,000 Markdown files / 32 MiB; Activity additionally counts consumed audit/events/proposal history |
+| Finance lot details | <=200 across one response; exact aggregate accounting uses the complete replay |
 | Finance full replay | Existing <=100,000-row service ceiling; never truncate replay input for display |
 | Response / evidence / excerpt / detail text | <=1 MiB JSON / 20 references / 500 / 10,000 characters |
 | Rate/concurrency | 120 data requests per session/minute, 240 globally/minute, max 4 active data requests |
@@ -177,7 +179,7 @@ All ties use the full immutable ID, not filesystem order or locale collation.
 
 ## Permissions and capability registration
 
-Every planned manifest is version `1.0.0`, `effects:read_only`, `approval:none`,
+Planned manifests start at version `1.0.0` (Finance positions/P&L are now `1.1.0`), `effects:read_only`, `approval:none`,
 `risk:low`, idempotent, REST-enabled, with strict typed input/output schemas and
 Gateway validation/leak guards. Add through the existing SDK registrar, never
 attached code. Capability arguments use the table's parameter names, except route
@@ -367,10 +369,15 @@ remain unavailable as documented by the Finance subsystem.
 
 P4 implementation contract:
 
-- Six additive 1.0.0 manifests in `finance-reads.json` register through the ordinary
+- Six additive manifests in `finance-reads.json` register through the ordinary
   SDK registrar; all are synchronous, read_only, approval:none, low risk. Scopes has
   a 5s deadline; other reads have 30s. The existing conversational read is unchanged
   and remains outside the Dashboard allow-list.
+- P7 versions positions and P&L at 1.1.0. Optional FIFO lot details are bounded to
+  200 across the response, with `lots_total`/`lots_returned` on truncated arrays and
+  `lot_details_bounded` in completeness limitations. Quantity, basis, valuation and
+  P&L still use the entire authorized history. Other four manifests remain 1.0.0;
+  capability-version cursor binding invalidates older positions/P&L cursors.
 - SDK payloads use the shared typed-read `{status,data,limitations,evidence,
   source_version}` contract. Scope data is `{owners,accounts,assets}`, each with
   id/name/type and applicable owner_ids/currency/unit/multiplier/asset_class/owner_kind.

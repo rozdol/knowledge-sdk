@@ -17,7 +17,7 @@ class AgentPlatformManifestRegistryTest < Minitest::Test
 
   def test_manifest_rejects_missing_contract_and_duplicate_registration
     assert_raises(AgentPlatform::InvalidManifest) do
-      AgentPlatform::CapabilityManifest.new("capability_id" => "kg.bad")
+      AgentPlatform::CapabilityManifest.new({ "capability_id" => "kg.bad" })
     end
 
     manifest = AgentPlatform::ManifestLoader.new.load(AgentPlatform::DEFAULT_MANIFEST_PATH).first

@@ -8,12 +8,14 @@ module KnowledgeCapture
 
     attr_reader :vault_root
 
-    def initialize(vault_root:)
+    def initialize(vault_root:, snapshot: false)
       @vault_root = Pathname.new(vault_root).expand_path
+      @snapshot = snapshot
     end
 
     def all
-      Dir.glob(vault_root.join(ROOT, "**/*.md").to_s).sort.map do |filename|
+      return @captures if @snapshot && defined?(@captures)
+      captures = Dir.glob(vault_root.join(ROOT, "**/*.md").to_s).sort.map do |filename|
         path = Pathname.new(filename)
         relative = path.relative_path_from(vault_root).to_s
         document = KnowledgeGraph::MarkdownDocument.parse(path.read, source: relative)
@@ -21,6 +23,7 @@ module KnowledgeCapture
 
         Capture.new(data: document.frontmatter, body: document.body, relative_path: relative)
       end.compact.sort_by { |capture| [capture.captured_at, capture.id] }.freeze
+      @snapshot ? @captures = captures : captures
     end
 
     def find(reference)

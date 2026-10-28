@@ -14,6 +14,21 @@ class StructuredDatasetStorageTest < Minitest::Test
     end
   end
 
+  def test_decoding_retains_audit_columns_and_does_not_mutate_input_or_alias_json
+    definition = StructuredDataset::Definition.new(slug: "synthetic_decode", name: "Synthetic decode", purpose: "Test storage types",
+      columns: [{ name: "enabled", type: "BOOLEAN" }, { name: "metadata", type: "JSON" }, { name: "label", type: "TEXT" }])
+    source = { "enabled" => 0, "metadata" => '{"synthetic":[1]}', "label" => "Synthetic", "row_id" => "row_synthetic" }
+    decoded = definition.decode_row(source)
+    assert_equal false, decoded["enabled"]
+    assert_equal({ "synthetic" => [1] }, decoded["metadata"])
+    assert_equal "row_synthetic", decoded["row_id"]
+    assert_equal 0, source["enabled"]
+    decoded["metadata"]["synthetic"] << 2
+    assert_equal '{"synthetic":[1]}', source["metadata"]
+    assert_equal({ "enabled" => true, "metadata" => "invalid synthetic JSON", "row_id" => "legacy" },
+      definition.decode_row({ 0 => 1, :enabled => 1, :metadata => "invalid synthetic JSON", :row_id => "legacy" }))
+  end
+
   def test_create_registers_semantics_in_graph_and_schema_in_one_sqlite_database
     with_schema_vault do |root|
       engine = dataset_engine(root)

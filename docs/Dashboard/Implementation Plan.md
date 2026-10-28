@@ -1,6 +1,10 @@
 # Dashboard implementation plan
 
-Status: P0-P6 complete; P7 has not started. The optional authenticated read host,
+Status: P0-P7 complete at handoff. Required core/companion/acceptance/browser and
+installed-package checks pass on Ruby 2.6.10 and latest-stable 4.0.9. The modern
+Ruby budget matrix passes 12/12 usable cells; stress passes 12/12 explicit bounded
+refusals; all four measured browser projects pass. No release/tag, publication,
+deployment or deferred F1–F7 implementation was performed. The optional authenticated read host,
 nonmigrating Dataset facade, browser shell and Contacts/memory/Finance reads are implemented. See [Progress](Progress.md)
 for verification and handoff evidence, and
 [Architecture](Architecture.md), [API Contract](API%20Contract.md), and

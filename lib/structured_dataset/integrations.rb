@@ -178,16 +178,17 @@ module StructuredDataset
   end
 
   class ActivityAdapter
-    def initialize(vault_root:, reader: nil)
+    def initialize(vault_root:, reader: nil, graph_snapshot: nil)
       @vault_root = vault_root
       @reader = reader
+      @graph_snapshot = graph_snapshot
       @database = Database.new(vault_root: vault_root) unless reader
     end
 
     def audits
       return [] unless @reader || @database.path.file?
 
-      registry = Registry.new(vault_root: @vault_root)
+      registry = Registry.new(vault_root: @vault_root, graph_snapshot: @graph_snapshot)
       names = registry.all.to_h { |record| [record.id, record.data["name"]] }
       activities = if @reader
                      @reader.activity_records

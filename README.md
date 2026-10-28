@@ -17,6 +17,9 @@ flowchart LR
 ## Requirements and installation
 
 Ruby 2.6 or newer is supported. SQLite-backed dataset commands require the `sqlite3` gem.
+CSV, BigDecimal and REXML are explicit gem dependencies so installed/Bundler use
+also works on Ruby releases that ship them as bundled libraries. Ruby 2.6 default
+versions remain supported.
 
 Install the latest version from the public repository:
 

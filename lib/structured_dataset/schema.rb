@@ -206,6 +206,8 @@ module StructuredDataset
       raise InvalidSchema, "duplicate columns: #{duplicates.join(', ')}" unless duplicates.empty?
       conflicts = @columns.map(&:name) & RESERVED_COLUMNS
       raise InvalidSchema, "reserved columns: #{conflicts.join(', ')}" unless conflicts.empty?
+      @columns_by_name = @columns.each_with_object({}) { |column, index| index[column.name] = column }.freeze
+      @decode_columns = @columns.select { |column| %w[BOOLEAN JSON].include?(column.type) }.freeze
       freeze
     rescue KeyError => error
       raise InvalidSchema, "dataset is missing #{error.key}"
@@ -232,10 +234,20 @@ module StructuredDataset
     end
 
     def decode_row(row)
+      # Modern SQLite returns string-keyed rows. Copy those natively, then decode
+      # only the two storage types that need conversion. Keep legacy integer/
+      # symbol-key normalization and unknown audit columns unchanged below.
+      if row.is_a?(Hash) && row.keys.all? { |key| key.is_a?(String) }
+        result = {}.merge!(row)
+        @decode_columns.each do |column|
+          result[column.name] = column.decode(result[column.name]) if result.key?(column.name)
+        end
+        return result
+      end
       row.each_with_object({}) do |(key, value), result|
         next if key.is_a?(Integer)
 
-        column = columns.find { |item| item.name == key.to_s }
+        column = @columns_by_name[key.to_s]
         result[key.to_s] = column ? column.decode(value) : value
       end
     end

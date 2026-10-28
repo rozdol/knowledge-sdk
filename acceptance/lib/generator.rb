@@ -106,7 +106,8 @@ module PKGAcceptance
       data
     end
 
-    def add_entity(type, folder, name, extra = {}, filename: nil, body: nil)
+    def add_entity(type, folder, name, extra = {}, filename: nil, body: nil, **fields)
+      extra = extra.merge(fields)
       data = base(type, name: name).merge(extra)
       filename ||= PKGAcceptance.safe_filename(name)
       relative = File.join(folder, "#{filename}.md")

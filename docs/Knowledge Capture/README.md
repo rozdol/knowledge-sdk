@@ -254,3 +254,9 @@ weights without interpreting query words as filters. The Gateway's kg.captures.l
 and kg.captures.get provide bounded read-only transport projections; the existing
 conversational kg.captures.search 1.0.0 contract remains unchanged. See the
 [Dashboard API contract](../Dashboard/API%20Contract.md) for fields and privacy bounds.
+
+Read-only projections may construct `KnowledgeCapture::Store.new(vault_root: path,
+snapshot: true)` to reuse one frozen Capture collection during a single request.
+The default remains live: subsequent reads see external edits. Activity uses one
+store snapshot per Timeline, whose activity collection is already request-scoped;
+new requests construct a new Timeline. This adds no persistent cache or writer.

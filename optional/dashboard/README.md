@@ -32,3 +32,8 @@ secret provisioning, same-origin authentication, permission settings, storage
 recovery, limits and supported routes. Installation does not publish a service or
 modify an attached Vault. There are no canonical write, approval or external-fetch
 routes.
+
+Integrated acceptance, offline performance profiles and installed-package smoke
+commands are documented in `docs/Dashboard/Verification.md` in the matching core package.
+See Progress for measured evidence and open release gates; smoke checks alone do
+not certify the release-scale or latest-stable Ruby matrix.

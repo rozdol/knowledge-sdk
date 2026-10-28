@@ -73,8 +73,8 @@ module KnowledgeSDK
         "http://127.0.0.1:#{port}"
       end
 
-      def reader
-        StructuredDataset::Reader.new(vault_root: vault, database_path: dataset_path)
+      def reader(graph_snapshot: nil)
+        StructuredDataset::Reader.new(vault_root: vault, database_path: dataset_path, graph_snapshot: graph_snapshot)
       end
 
       def operational_reader

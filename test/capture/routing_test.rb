@@ -31,7 +31,7 @@ class KnowledgeCaptureRoutingTest < Minitest::Test
 
     dataset = resolver.resolve(
       "Blood pressure was 128 over 81.",
-      "captured_at" => "2026-08-06T10:00:00Z", "source_type" => "chat"
+      { "captured_at" => "2026-08-06T10:00:00Z", "source_type" => "chat" }
     )
     assert_equal "dataset", dataset.route
     refute_equal "knowledge.capture", dataset.intent
@@ -50,7 +50,7 @@ class KnowledgeCaptureRoutingTest < Minitest::Test
   def test_explicit_capture_wrapper_prevents_inner_crm_words_from_becoming_dataset_rows
     decision = KnowledgeGraph::ChatIntentResolver.new.resolve(
       "I have an idea: automate client reports.",
-      "captured_at" => "2026-08-06T10:00:00Z", "source_type" => "chat"
+      { "captured_at" => "2026-08-06T10:00:00Z", "source_type" => "chat" }
     )
     assert_equal "capture", decision.route
     assert_equal "idea", decision.slots.fetch("kind")

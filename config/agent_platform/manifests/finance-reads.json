@@ -837,7 +837,7 @@
     "manifest_schema_version": "1.0.0",
     "capability_id": "kg.finance.positions",
     "name": "finance_positions",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "description": "Typed policy-visible Finance positions; existing exact accounting, nonmigrating Reader and no execution authority.",
     "input_schema": {
       "type": "object",
@@ -1136,6 +1136,14 @@
                           "additionalProperties": false
                         },
                         "maxItems": 100000
+                      },
+                      "lots_total": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "lots_returned": {
+                        "type": "integer",
+                        "minimum": 0
                       }
                     },
                     "required": [],
@@ -1935,7 +1943,7 @@
     "manifest_schema_version": "1.0.0",
     "capability_id": "kg.finance.pnl",
     "name": "finance_pnl",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "description": "Typed policy-visible Finance pnl; existing exact accounting, nonmigrating Reader and no execution authority.",
     "input_schema": {
       "type": "object",
@@ -2425,6 +2433,14 @@
                               "additionalProperties": false
                             },
                             "maxItems": 100000
+                          },
+                          "lots_total": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "lots_returned": {
+                            "type": "integer",
+                            "minimum": 0
                           }
                         },
                         "required": [],
@@ -2664,6 +2680,14 @@
                               "additionalProperties": false
                             },
                             "maxItems": 100000
+                          },
+                          "lots_total": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "lots_returned": {
+                            "type": "integer",
+                            "minimum": 0
                           }
                         },
                         "required": [],
@@ -3189,6 +3213,14 @@
                                     "additionalProperties": false
                                   },
                                   "maxItems": 100000
+                                },
+                                "lots_total": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "lots_returned": {
+                                  "type": "integer",
+                                  "minimum": 0
                                 }
                               },
                               "required": [],
@@ -3428,6 +3460,14 @@
                                     "additionalProperties": false
                                   },
                                   "maxItems": 100000
+                                },
+                                "lots_total": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "lots_returned": {
+                                  "type": "integer",
+                                  "minimum": 0
                                 }
                               },
                               "required": [],

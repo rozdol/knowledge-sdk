@@ -20,6 +20,14 @@ module AgentPlatform
       @schema_validator = schema_validator
     end
 
+    def with_read_scope(&block)
+      @services.with_read_scope(&block)
+    end
+
+    def clear_read_sources
+      @services.clear_read_sources
+    end
+
     def discover(agent:, session_id: nil)
       session = session_id && sessions.fetch(session_id, agent_id: agent.id)
       registry.list.select do |manifest|

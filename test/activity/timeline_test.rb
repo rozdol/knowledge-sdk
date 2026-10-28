@@ -3,6 +3,25 @@
 require_relative "test_support"
 
 class KnowledgeActivityTimelineTest < Minitest::Test
+  def test_explicit_snapshot_matches_live_projection_without_reparsing_graph
+    with_activity_vault do |root, engine, _orchestrator, _timeline, _set_time, clock|
+      create_person(engine)
+      snapshot = KnowledgeIntelligence::GraphSnapshot.load(vault_root: root)
+      reader = Object.new
+      reader.define_singleton_method(:activity_records) { [] }
+      expected = KnowledgeActivity::Timeline.new(vault_root: root, clock: clock,
+        cache: false, dataset_reader: reader).all.map(&:to_h)
+      pinned = KnowledgeActivity::Timeline.new(vault_root: root, clock: clock,
+        cache: false, dataset_reader: reader, graph_snapshot: snapshot)
+      KnowledgeGraph::Repository.stub(:new, ->(**_args) { raise "unexpected graph reparse" }) do
+        assert_equal expected, pinned.all.map(&:to_h)
+      end
+      repository = KnowledgeActivity::Timeline::SnapshotRepository.new(snapshot)
+      assert_equal snapshot.records(active_only: false), repository.each_record.to_a
+      assert_raises(KnowledgeGraph::EntityNotFound) { repository.find("missing-synthetic") }
+    end
+  end
+
   def test_latest_recent_date_search_explain_and_diff_are_activity_projections
     with_activity_vault do |_root, engine, orchestrator, timeline, set_time, _clock|
       create_person(engine)

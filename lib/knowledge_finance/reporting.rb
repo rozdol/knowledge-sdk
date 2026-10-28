@@ -4,11 +4,13 @@ module KnowledgeFinance
   class Service
     attr_reader :catalog, :engine, :clock
 
-    def initialize(vault_root:, dataset_engine: nil, clock: nil, include_restricted: false, reporting_currency: "EUR", catalog: nil)
+    def initialize(vault_root:, dataset_engine: nil, clock: nil, include_restricted: false, reporting_currency: "EUR", catalog: nil, cache_projections: false)
       @catalog = catalog || Catalog.new(vault_root: vault_root)
       @clock = clock || -> { Time.now }
       @engine = dataset_engine || StructuredDataset::Engine.new(vault_root: vault_root, clock: @clock)
       @include_restricted = include_restricted
+      @projection_cache = cache_projections ? {} : nil
+      @position_rows_cache = cache_projections ? {} : nil
       @reporting_currency = reporting_currency
     end
 
@@ -80,16 +82,35 @@ module KnowledgeFinance
     end
 
     def projection(owner_id:, as_of: nil)
-      Projection.new(events: rows("finance_events").select { |row| row["owner_id"] == owner_id },
-                     catalog: catalog, as_of: timestamp(as_of))
+      at = timestamp(as_of)
+      key = [owner_id, at]
+      if @projection_cache && @projection_cache.key?(key)
+        return @projection_cache.fetch(key)
+      end
+      value = Projection.new(events: rows("finance_events").select { |row| row["owner_id"] == owner_id },
+                             catalog: catalog, as_of: at)
+      if @projection_cache
+        while @projection_cache.length >= 4
+          evicted = @projection_cache.shift.last
+          @position_rows_cache.delete(evicted.object_id)
+        end
+        @projection_cache[key] = value
+      end
+      value
     end
+
+    def position_rows(book)
+      return book.positions unless @position_rows_cache
+      @position_rows_cache[book.object_id] ||= book.positions
+    end
+    private :position_rows
 
     def holdings(owner_id: nil, asset_id: nil, as_of: nil)
       owner = owner_scope(owner_id)
       return scope_clarification unless owner
       at = timestamp(as_of)
       book = projection(owner_id: owner, as_of: at)
-      positions = book.positions.select { |p| !asset_id || p["asset_id"] == asset_id }.map { |p| value_position(p, at) }
+      positions = position_rows(book).select { |p| !asset_id || p["asset_id"] == asset_id }.map { |p| value_position(p, at) }
       totals = positions.group_by { |p| p["asset_id"] }.map do |id, accounts|
         { "asset_id" => id, "instrument" => catalog.asset(id).data["name"],
           "quantity" => Decimal.text(accounts.sum { |p| Decimal.value(p["quantity"]) }), "accounts" => accounts }
@@ -193,7 +214,7 @@ module KnowledgeFinance
       return scope_clarification unless owner
       at = timestamp(as_of)
       book = projection(owner_id: owner, as_of: at)
-      values = book.positions.map { |p| value_position(p, at) }.map do |p|
+      values = position_rows(book).map { |p| value_position(p, at) }.map do |p|
         p.slice("asset_id", "account_id", "currency", "market_value", "valuation").merge("kind" => "asset", "value" => p["market_value"])
       end
       book.cash.keys.sort.each do |key|
@@ -237,7 +258,7 @@ module KnowledgeFinance
       components = (after.returns + after.fees).select do |c|
         c["effective_at"] >= start && c["effective_at"] <= finish && selected.call(c)
       end
-      endpoints = [before, after].map { |p| p.positions.select(&selected).map { |pos| value_position(pos, p == before ? opening_at : finish) } }
+      endpoints = [before, after].map { |p| position_rows(p).select(&selected).map { |pos| value_position(pos, p == before ? opening_at : finish) } }
       currencies = (components.map { |c| c["currency"] } + endpoints.flatten.map { |p| p["currency"] }).uniq.sort
       totals = currencies.map do |currency|
         entries = components.select { |c| c["currency"] == currency }
