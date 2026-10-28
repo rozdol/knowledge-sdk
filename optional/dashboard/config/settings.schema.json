@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Dashboard operator settings v1 (P1)",
+  "title": "Dashboard operator settings v1 (P6)",
   "type": "object",
   "required": [],
   "properties": {
@@ -36,10 +36,20 @@
       }
     },
     "schedule_config": {
-      "type": "null"
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1,
+      "maxLength": 4000
     },
     "execution_timezone": {
-      "type": "null"
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1,
+      "maxLength": 100
     }
   },
   "additionalProperties": false

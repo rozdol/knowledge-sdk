@@ -3,12 +3,13 @@
 Source of truth for execution: [Implementation Plan](Implementation%20Plan.md).
 Session workflow: [Session Guide](Session%20Guide.md).
 
-Updated: 2026-10-25. Planning baseline: `85a0385`. P0 inspected revision: `324aed9`.
+Updated: 2026-10-28. Planning baseline: `85a0385`. P0 inspected revision: `324aed9`.
 
-P0-P5 are complete. The optional browser includes policy-visible Contacts,
+P0-P6 are complete. The optional browser includes policy-visible Contacts,
 Captures, Knowledge Activity, independent bounded search, typed Finance reports
 with explicit owner/account selection and subject-scoped laboratory history/trends.
-P6 has not started. Accepted
+P6 adds sanitized KG inventory, independent Home sources and visible-tab refresh.
+P7 has not started. Accepted
 contracts: [Architecture](Architecture.md), [API Contract](API%20Contract.md), and
 [Dependency Evaluation](Dependency%20Evaluation.md).
 
@@ -26,7 +27,7 @@ ledger value, not an instruction to change any Codex goal status.
 | P3 | Contacts, memory and bounded search | P2 | complete | Seven typed read capabilities, visible-only ranking/traversal, cursor/privacy/window tests, 40 browser checks, required SDK/acceptance checks and installed-package smoke passed |
 | P4 | Finance reports and transactions | P3 | complete | Six typed Finance reads, explicit scopes, exact tables/native-currency charts, accounting/privacy/nonmigration tests, browser matrix and installed-package smoke; evidence below |
 | P5 | Laboratory history and trends | P4 | complete | Two typed laboratory reads, explicit subjects, original numeric/text results and intervals, separate series, Medical table/timeline/charts; exact evidence below |
-| P6 | KG automation, overview and refresh | P5 | not_started | Wait for domain widgets |
+| P6 | KG automation, overview and refresh | P5 | complete | Three typed operational reads, explicit runner time semantics, safe Agenda, independent Home and bounded visible-tab refresh; exact evidence below |
 | P7 | Integrated verification, packaging and first release | P6 | not_started | Wait for first-release features |
 
 Deferred F1-F7 are not scheduled or authorized implementation tasks. Start them
@@ -695,6 +696,128 @@ Verification (Ruby 2.6.10, Node 22.13.1; synthetic data and local loopback only)
 - **P5 handoff:** laboratory reads and Medical UI end here. The next possible unit
   is P6-a (sanitized operational reads/time semantics) only after a separate user
   request. No P6 work, commit, publication, deployment or external fetching ran.
+
+### 2026-10-28 — P6-a/P6-b Operational inventory, Home and refresh
+
+- Status: **P6 complete**; P7 remains not_started. No P7 implementation, commit,
+  publication, deployment, external fetch, real Vault or external integration access.
+- Starting revision: `185efea` (`Add typed finance and health dashboard reads`).
+  Initial `git status --short` was empty: the prior P4/P5 work is now in HEAD.
+  Preserved Finance/Health implementations, templates and manifests, all Engine
+  authority boundaries, optional packaging and the P2/P3 browser behavior.
+- Prerequisites: reread AGENTS, README, root Architecture/ADRs, Dashboard Progress,
+  plan/session/API/Architecture/dependency contracts, orchestration and policy docs;
+  inspected cron/configuration/runtime/stores, Gateway/services, current companion
+  auth/routes/settings/client and nearest tests before changing code.
+- P6-a delivery: new `KnowledgeOrchestration::Inventory` and `InventoryUnavailable`
+  provide bounded, noncreating fixed-path runtime reads; ScheduleLoader adds shared
+  `parse(content)` without changing `load(path)`, matching, execution or slot
+  deduplication. New `AgentPlatform::OperationalReads`, additive reader-factory
+  injection in Services/build, loader/registrar and `operational-reads.json`
+  register kg.orchestration.schedules/jobs and kg.notifications.list at 1.0.0.
+  Read-only, synchronous, low risk, approval:none; orchestration:read and
+  notification:read are explicit opt-ins and grant no operational control.
+- Configuration/time: optional external settings schedule_config/execution_timezone
+  now accept only a trusted owner-only nonsymlinked SDK-format schedule file outside
+  the Vault and an authoritative runner IANA zone. Known keys, duplicate IDs, size
+  and shapes are validated; selected contents are revalidated on reads. No note
+  discovers configuration/code. Policy/path/zone changes still require restart.
+  Core gains no TZInfo/web dependency: the companion injects zone conversion.
+  Existing five-field CronExpression#match? (DOM AND DOW) evaluates UTC minute
+  instants converted to the runner zone. Spring gaps/repeated fall instants retain
+  existing semantics. Next due is a cron match, not guaranteed execution; the
+  runner's persisted slot suppression is unchanged. Unknown runner zone, no match
+  within 527,040 minutes or a 1,000,000-check aggregate budget have explicit states.
+  Worker health and schedule last-run remain null, never inferred from enabled/job
+  status. Readiness uses Gateway-only include_next_due:false/not_requested so a
+  five-second availability request does not perform a cron search. The HTTP
+  schedules filter list is unchanged and normal reads calculate next due.
+- Privacy/storage: fixed generic labels/outcomes and validated metadata only.
+  Notification free text, traces, arguments, job outputs/errors/retry payloads and
+  configuration paths/payloads are absent. Protected/restricted/redacted records
+  and hidden references are omitted before pages/versions; permitted projections
+  stay stable after hidden-only edits. Runtime event headers are distinguished
+  from graph Event IDs. Job started/completed times require an exact existing
+  execution/workflow/event/status join; creation is not execution time. Duplicate
+  visible notification IDs refuse pagination instead of causing a cursor loop.
+  Missing/empty/malformed sources differ explicitly; symlinks/nonregular files are
+  refused. Limits: 10,000 records/source, 1 MiB/file, 16 MiB total reads, 64 KiB/
+  1,000 configured schedules plus existing source/response/time guards. No runner,
+  graph/Dataset Engine, writable store, cache or missing directory is initialized.
+- Companion/UI: three fixed GET routes, bounded filter/page/cursor/drift contracts
+  and external settings schema; Agenda separates KG schedules, durable job status
+  and informational notifications. Calendar, Hermes and OS remain not_connected
+  (availability retains state unsupported with explicit reason:not_connected).
+  No run/cancel/resume/replay/enable/acknowledge controls. Home independently reads
+  contact signals, Captures, knowledge changes and <=5 notifications; Finance and
+  Medical links retain explicit scope selection. Recorded dates are not upcoming
+  appointments. Initial Home domain reads are limited to two at a time. Optional
+  /dashboard/overview returns four child widget envelopes, independent failures and
+  two-second child budgets; the browser uses direct mapped reads for early rendering.
+- Refresh: <=12 current read contexts, <=2 concurrent polls, a 12s client-cycle
+  budget, visible-tab 30s cadence and 60/120/300s failure backoff with <=10% jitter.
+  X-Dashboard-Poll:1 never extends idle expiry. Hidden tabs/filter/navigation/logout
+  abort obsolete polls; generations suppress late responses. Transient failures
+  show a delayed notice. Source/visible next-due changes and lost 404/409 contexts
+  clear old private results and require reload. No derived disk cache/SSE, external
+  fetch, automatic scope selection or runtime control is introduced.
+- Documentation: owning Read Inventory guide, orchestration README, Gateway Policy
+  Guide, root/companion README and Dashboard API/Architecture/Operator Guide/
+  Implementation Plan/Progress updated. No dependency or storage schema migration.
+
+Exact verification (Ruby 2.6.10 / Node 22.13.1; synthetic fixtures and loopback only):
+
+| Command / check | Final result |
+|---|---|
+| `ruby -Ilib test/agent_platform/operational_reads_test.rb > /tmp/knowledge-sdk-p6-typed.log 2>&1` | Exit 0; 4 runs, 87 assertions, no failures/errors/skips; 2.025914s. Safe projections, timestamps/history, scope/reference filtering, hidden versions, paging/duplicates, missing/empty/invalid/symlink sources, permissions, DOM AND DOW, UTC, spring/fall and search/readiness bounds |
+| `ruby -Ilib -Itest -e 'Dir["test/orchestration/**/*_test.rb"].sort.each { \|f\| require File.expand_path(f) }' > /tmp/knowledge-sdk-p6-orchestration.log 2>&1` | Exit 0; 15 runs, 108 assertions, no failures/errors/skips; 0.713140s. Existing scheduler idempotency, workflows, cache and event behavior preserved |
+| `bundle exec rake test > /tmp/knowledge-sdk-p6-core-delivered.log 2>&1` | Exit 0; 298 runs, 3,606 assertions, no failures/errors/skips; 187.713850s |
+| `ruby acceptance/test_acceptance.rb > /tmp/knowledge-sdk-p6-acceptance-tests.log 2>&1` | Exit 0; 4 runs, 8 assertions, no failures/errors/skips |
+| `ruby acceptance/run_acceptance.rb --run-id run_01M62P6AA00000000000000000 --report-root /tmp/knowledge-sdk-p6-acceptance-reports > /tmp/knowledge-sdk-p6-acceptance.log 2>&1` | Exit 0; PASS: 7,724 base notes, 10 Dataview blocks, 2,000 stress operations; 30 validator invocations. Reports directly under /tmp; tracked reports unchanged |
+| `GEM_PATH=/tmp/knowledge-sdk-dashboard-p0-gems/installed:/Library/Ruby/Gems/2.6.0:/System/Library/Frameworks/Ruby.framework/Versions/2.6/usr/lib/ruby/gems/2.6.0 ruby -Ilib -Ioptional/dashboard/lib -e 'Dir["optional/dashboard/test/*_test.rb"].sort.each { \|f\| require File.expand_path(f) }' > /tmp/knowledge-sdk-p6-companion.log 2>&1` | Exit 0; 16 runs, 459 assertions, no failures/errors/skips; 7.148742s. Preserved prior security/routes and new operational settings, time, paging, read nonmutation, independent overview and poll idle-expiry tests |
+| `GEM_PATH=/tmp/knowledge-sdk-dashboard-p0-gems/installed:/Library/Ruby/Gems/2.6.0:/System/Library/Frameworks/Ruby.framework/Versions/2.6/usr/lib/ruby/gems/2.6.0 PLAYWRIGHT_BROWSERS_PATH=/tmp/knowledge-sdk-dashboard-p2-browsers npm_config_cache=/tmp/knowledge-sdk-dashboard-p2-npm-cache npm --prefix optional/dashboard test > /tmp/knowledge-sdk-p6-browser-full.log 2>&1` | Exit 0; 64/64 passed in 4.3m, Chromium/Firefox at 1440x900 and 390x844. Includes all 56 P2–P5 checks and eight P6 checks; canonical/runtime bytes and logical Dataset schemas/rows unchanged; no external requests |
+| Same browser environment, `npm --prefix optional/dashboard test -- --grep P6 > /tmp/knowledge-sdk-p6-browser-delivered.log 2>&1` | Exit 0; 8/8 passed in 31.7s after final changes, including explicit readiness, all 60/120/300s backoff intervals, hidden-tab pause, external runtime edit invalidation and logout cancellation |
+| Visual inspection of ignored output/playwright/p6-agenda-*.png and p6-home-*.png | Desktop/mobile Agenda and Home inspected; literal hostile text, distinct unknown/enabled/status semantics, independent failed widget and usable other sources; no page overflow/overlap. Screenshot capture scrolls to top to avoid a fixed skip-link full-page capture artifact |
+| `gem build knowledge-sdk.gemspec --output /tmp/knowledge-sdk-p6-core.gem` and `gem build knowledge-sdk-dashboard.gemspec --output /tmp/knowledge-sdk-p6-dashboard.gem` (second cwd optional/dashboard) | Exit 0; both 18.0.0; existing missing-homepage warning only. Rebuilt after final docs |
+| `gem install --local /tmp/knowledge-sdk-p6-core.gem --install-dir /tmp/knowledge-sdk-dashboard-p6-install --ignore-dependencies --no-document` and corresponding companion install | Exit 0; isolated temporary install only |
+| `GEM_PATH=/tmp/knowledge-sdk-dashboard-p6-install:/tmp/knowledge-sdk-dashboard-p0-gems/installed:/Library/Ruby/Gems/2.6.0:/System/Library/Frameworks/Ruby.framework/Versions/2.6/usr/lib/ruby/gems/2.6.0 ruby /tmp/knowledge-sdk-p6-installed-smoke.rb` (cwd /tmp) | Exit 0; installed 18.0.0 CLI authentication, all three operational routes and independent overview; exact safe counts, unchanged canonical/runtime bytes, Dataset absent and logs sanitized; five hashed assets totaling 99,084 bytes (<250 KiB) |
+| `GEM_PATH=/tmp/knowledge-sdk-dashboard-p6-install:/Library/Ruby/Gems/2.6.0:/System/Library/Frameworks/Ruby.framework/Versions/2.6/usr/lib/ruby/gems/2.6.0 ruby /tmp/knowledge-sdk-dashboard-p6-install/bin/kg version` (cwd /tmp) | Exit 0; core 18.0.0 works without optional web gems on the gem path |
+| Changed-file Ruby/JS syntax, JSON/manifests, Markdown fences/local links, new-file whitespace, full tracked/untracked diff and status review, `git diff --check` | Exit 0; 18 Ruby files, four JS modules/tests, two JSON files, ten Markdown files/47 local links and seven new-file whitespace checks; all 52 manifests load. Finance/Health/Engine/templates/npm lock unchanged; intended P6 paths only after generated lockfile cleanup |
+
+- Corrections during verification: empty bounded reads normalize nil to empty text;
+  typed runtime event headers are not graph Event references; Settings errors use
+  the owning KnowledgeSDK::ConfigurationError; false-valued schedule/zone settings
+  are rejected. Duplicate notification identities now fail safely. Readiness skips
+  expensive next-due calculation through its validated typed input. No production
+  safety bound, timeout, approval or permission gate was relaxed.
+- Limits: no heartbeat or reliable schedule-run linkage, no control actions,
+  no private free-text inventory, no per-schedule timezone, no automatic report
+  rerender after changes (stale reload is intentional), no guarantees beyond bounded
+  read contexts/cycle. No diagnosis/calendar/external connector work. Latest Ruby,
+  integrated release-scale/security/performance budgets and release checklist stay
+  P7; this session does not claim those release gates passed.
+- Uncommitted delivery to retain: SDK Inventory/OperationalReads, manifests, shared
+  loader/build/services/registrar integration; companion settings/schema/bridge/
+  routes/overview, API/app/styles; typed/HTTP/browser tests and synthetic fixture;
+  owning/root/companion/Dashboard docs. No preexisting source changes were reset.
+  Generated gems/installs/logs/reports and Bundler lockfile remain under /tmp;
+  browser outputs are ignored. No generated/private runtime files are delivered.
+- **P6 handoff:** stop here. Next possible unit is P7-a, only after another user
+  request: integrated synthetic acceptance/security/performance matrix and the
+  latest-stable Ruby gate, followed by P7-b packaging/docs. No P7 implementation,
+  commit, publication, deployment or external fetching ran in this phase.
+
+Suggested next-session prompt (only when P7 is authorized):
+
+```text
+Implement Dashboard P7, starting with P7-a. Read AGENTS and required root/Dashboard
+contracts, Progress and the relevant subsystem tests. Preserve all uncommitted P6
+source/docs/tests and P2–P6 behavior. Use only synthetic data for the integrated
+security/isolation/read-safety/browser and reproducible performance matrix. Keep
+latest-stable Ruby/packaging gates explicit if their runtime is unavailable. Update
+Progress with exact evidence and stop at P7 handoff; no commit, publication,
+deployment, external fetch or real Vault access.
+```
 
 ### Template — copy for each implementation session
 

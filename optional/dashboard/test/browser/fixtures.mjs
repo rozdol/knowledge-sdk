@@ -6,9 +6,9 @@ import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
-async function runHost(use, finance = false, health = false) {
+async function runHost(use, finance = false, health = false, operations = false) {
     const dir = await mkdtemp(join(tmpdir(), 'kg-dashboard-browser-'));
-    const child = spawn(process.env.RUBY || 'ruby', ['-I' + join(repo, 'lib'), '-I' + join(repo, 'optional/dashboard/lib'), join(repo, 'optional/dashboard/test/browser/host.rb'), dir, ...(finance ? ['--finance'] : []), ...(health ? ['--health'] : [])], { env: process.env });
+    const child = spawn(process.env.RUBY || 'ruby', ['-I' + join(repo, 'lib'), '-I' + join(repo, 'optional/dashboard/lib'), join(repo, 'optional/dashboard/test/browser/host.rb'), dir, ...(finance ? ['--finance'] : []), ...(health ? ['--health'] : []), ...(operations ? ['--operations'] : [])], { env: process.env });
     let diagnostics = '';
     child.stderr.on('data', data => { diagnostics += data; });
     const exited = new Promise(resolveExit => child.once('exit', (code, signal) => resolveExit({ code, signal })));
@@ -40,7 +40,8 @@ async function runHost(use, finance = false, health = false) {
 export const test = base.extend({
   host: async ({}, use) => runHost(use),
   financeHost: async ({}, use) => runHost(use, true),
-  healthHost: async ({}, use) => runHost(use, false, true)
+  healthHost: async ({}, use) => runHost(use, false, true),
+  operationalHost: async ({}, use) => runHost(use, false, false, true)
 });
 export { expect };
 export async function login(page, host, path = '/') {

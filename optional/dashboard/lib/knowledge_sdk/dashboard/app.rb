@@ -53,7 +53,7 @@ module KnowledgeSDK
 
       def known_route(path)
         return domain_template(path) if domain_template(path)
-        return path if @assets.include?(path) || %w[/api/v1/session /api/v1/session/login /api/v1/session/logout /api/v1/search /api/v1/dashboard/availability].include?(path)
+        return path if @assets.include?(path) || %w[/api/v1/session /api/v1/session/login /api/v1/session/logout /api/v1/search /api/v1/dashboard/availability /api/v1/dashboard/overview].include?(path)
         path.match?(%r{\A/api/v1/jobs/[^/]+\z}) ? "/api/v1/jobs/:id" : "/unknown"
       end
 
@@ -123,6 +123,7 @@ module KnowledgeSDK
         response = admit do
           case path
           when "/api/v1/search" then search(env, session, request_id)
+          when "/api/v1/dashboard/overview" then overview(env, session, request_id)
           when "/api/v1/dashboard/availability"
             parameters(env, [])
             result = invoke("kg.dashboard.availability", {}, session)
@@ -140,6 +141,38 @@ module KnowledgeSDK
         response[1]["set-cookie"] = cookie(current[:id], [(@sessions.expires_at(current) - @clock.call).to_i, 0].max) if current
         response[1]["x-dashboard-session-expires-at"] = @sessions.expires_at(current).getutc.iso8601 if current
         response
+      end
+
+      def overview(env, session, request_id)
+        params = parameters(env, %w[as_of])
+        as_of = params["as_of"] || TZInfo::Timezone.get(@settings.timezone).to_local(@clock.call.getutc).to_date.iso8601
+        raise HTTPError.new(422, "invalid_arguments") unless as_of.match?(/\A\d{4}-\d\d-\d\d\z/)
+        Date.iso8601(as_of)
+        widgets = {}
+        { "contacts" => ["/api/v1/contacts/top", { "as_of" => as_of }],
+          "captures" => ["/api/v1/captures", { "limit" => "5" }],
+          "activity" => ["/api/v1/activity", { "limit" => "5" }],
+          "notifications" => ["/api/v1/notifications", { "limit" => "5" }] }.each do |key, (path, filters)|
+          begin
+            # Small child deadlines isolate slow sources. The browser also reads
+            # these routes independently to display the first ready widget early.
+            response = Timeout.timeout(2) do
+              domain_read(env.merge("PATH_INFO" => path, "QUERY_STRING" => URI.encode_www_form(filters)), session, request_id)
+            end
+            widgets[key] = JSON.parse(response[2].join)
+          rescue HTTPError => error
+            widgets[key] = envelope(request_id, error.status == 200 ? "unavailable" : "error", limitation: error.status == 200 ? "not_available" : nil,
+              error: error.status == 200 ? nil : error.code)
+          rescue ::Timeout::Error
+            widgets[key] = envelope(request_id, "error", error: "timeout")
+          end
+        end
+        complete = widgets.values.all? { |widget| %w[ok empty].include?(widget["status"] || widget[:status]) }
+        body = envelope(request_id, complete ? "ok" : "partial", data: { widgets: widgets }, limitation: complete ? nil : "independent_widget_limits")
+        body[:window][:as_of] = as_of
+        json(200, body)
+      rescue ArgumentError
+        raise HTTPError.new(422, "invalid_arguments")
       end
 
       def search(env, session, request_id)

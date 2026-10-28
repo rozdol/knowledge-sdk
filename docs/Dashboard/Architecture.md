@@ -2,7 +2,7 @@
 
 Status: accepted design, 2026-10-25. Inspected revision: `324aed9`.
 P0 established this design. P1-P4 implement the host, browser and typed
-Contacts/Capture/Activity/Finance/laboratory reads; P6-P7 remain future implementation requirements. Finance injects the
+Contacts/Capture/Activity/Finance/laboratory/operational reads; P7 remains the integrated release-verification phase. Finance injects the
 nonmigrating Reader and a policy-visible SnapshotCatalog into the existing Service.
 Each report pins SQLite reads, loads complete permitted history before account
 filtering/paging, and exposes only allow-listed report/transaction fields.
@@ -357,3 +357,16 @@ the numeric write template. Clinical visibility requires the graph/Dataset
 restricted conjunction. Series keep units, methods, specimens and laboratories
 separate, retain original intervals and expose raw bounds without downsampling.
 See [Typed laboratory reads](../Health%20Plugin/Laboratory%20Reads.md).
+
+P6 registers bounded `KnowledgeOrchestration::Inventory` reads through three typed
+Gateway contracts. An operator-selected external schedule file and optional runner
+IANA zone are injected server-side; runtime reads use fixed SDK locations and
+construct no runner/writer. Protected records and unsafe free text never enter
+projection versions/pages. Moving next-due calculations are separate from source
+watermarks; the refresh watcher also compares visible next-due fields. Home reads
+sources independently (two initial domain reads at once), while the optional
+overview composition supplies per-child envelopes/deadlines. Visible-tab polling
+watches <=12 current contexts, <=2 requests at once, with a 12s cycle budget and
+the accepted 30/60/120/300s cadence/backoff. Changes clear previous private results
+and require reload; there is no report cache. See
+[Read-only operational inventory](../Event-Driven%20Orchestration/Read%20Inventory.md).

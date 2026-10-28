@@ -18,7 +18,10 @@ module KnowledgeSDK
         "/api/v1/finance/transactions" => ["kg.finance.transactions", %w[owner_id account_id asset_id from to limit cursor]],
         "/api/v1/finance/pnl" => ["kg.finance.pnl", %w[owner_id account_id asset_id from to as_of period]],
         "/api/v1/health/labs" => ["kg.health.labs", %w[subject_id panel analyte from to limit cursor scopes]],
-        "/api/v1/health/labs/series" => ["kg.health.lab_series", %w[subject_id panel analyte from to unit specimen laboratory method]]
+        "/api/v1/health/labs/series" => ["kg.health.lab_series", %w[subject_id panel analyte from to unit specimen laboratory method]],
+        "/api/v1/automation/schedules" => ["kg.orchestration.schedules", %w[limit cursor]],
+        "/api/v1/automation/jobs" => ["kg.orchestration.jobs", %w[status limit cursor]],
+        "/api/v1/notifications" => ["kg.notifications.list", %w[kind limit cursor]]
       }.freeze
 
       private
@@ -97,7 +100,8 @@ module KnowledgeSDK
         binding = params["cursor"] && @cursors.fetch(params["cursor"], owner: session[:agent].id, selector: selector, filters: arguments)
         payload = nil
         capability_version = nil
-        seconds = selector == "kg.health.lab_series" || (finance && selector != "kg.finance.scopes") ? 30 : selector.match?(/\.(?:get|top|relations)\z/) ? 10 : 5
+        operational = selector.start_with?("kg.orchestration.") || selector == "kg.notifications.list"
+        seconds = operational ? 10 : selector == "kg.health.lab_series" || (finance && selector != "kg.finance.scopes") ? 30 : selector.match?(/\.(?:get|top|relations)\z/) ? 10 : 5
         Timeout.timeout(seconds) do
           2.times do
             before_response = invoke(selector, arguments, session)

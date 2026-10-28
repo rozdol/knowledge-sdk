@@ -85,3 +85,11 @@ ruby -I"lib" -I"test" \
 kg doctor
 ruby "validators/personal_crm/validate_vault.rb"
 ```
+
+## Read inventory
+
+The optional Dashboard P6 consumes bounded, noncreating operational reads through
+three typed Agent Gateway capabilities. Original scheduler/runner semantics and
+write authority are unchanged. See [Read-only operational inventory](Read%20Inventory.md)
+for sanitized projections, trusted configuration, runner timezone/DST calculation,
+permissions, bounds and browser refresh behavior.

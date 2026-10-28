@@ -33,3 +33,13 @@
 .medical-filters > p { grid-column: 1 / -1; }
 .medical-filters input, .medical-filters select { min-width: 0; width: 100%; }
 .lab-table .results-table td, .lab-table .results-table th { white-space: nowrap; max-width: none; }
+
+/* Independent P6 overview and operational sources. */
+.home-overview { margin-top: 24px; }
+.home-overview .operational-list { margin-top: 0; }
+.operational-records { list-style: none; margin: 0; padding: 0; }
+.operational-records li { border-bottom: 1px solid #e6ebe5; padding: .8rem 0; overflow-wrap: anywhere; }
+.operational-records li:last-child { border-bottom: 0; }
+.operational-records p { margin: .4rem 0; }
+.operational-list .widget { margin-bottom: 1rem; }
+.refresh-notice { margin-bottom: 1rem; }

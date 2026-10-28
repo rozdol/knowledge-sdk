@@ -6,7 +6,7 @@ module KnowledgeSDK
       ALLOWED = %w[kg.entities.search kg.dashboard.availability kg.contacts.list kg.contacts.get
         kg.contacts.top kg.contacts.relations kg.captures.list kg.captures.get kg.activity.list
         kg.finance.scopes kg.finance.net_worth kg.finance.positions kg.finance.liabilities
-        kg.finance.transactions kg.finance.pnl kg.health.labs kg.health.lab_series].freeze
+        kg.finance.transactions kg.finance.pnl kg.health.labs kg.health.lab_series kg.orchestration.schedules kg.orchestration.jobs kg.notifications.list].freeze
       attr_reader :gateway
 
       def initialize(settings, clock:)
@@ -14,7 +14,7 @@ module KnowledgeSDK
         jobs = AgentPlatform::JobManager.new(clock: clock, limit: 100, per_agent_limit: 20, ttl_seconds: 600)
         @gateway = AgentPlatform.build(
           vault_root: settings.vault, environment: "read_only", read_only_services: true,
-          dataset_engine_factory: -> { settings.reader }, jobs: jobs, clock: clock,
+          dataset_engine_factory: -> { settings.reader }, operational_reader_factory: -> { settings.operational_reader }, jobs: jobs, clock: clock,
           telemetry: AgentPlatform::TelemetryRecorder.new(clock: clock, limit: 1000, ttl_seconds: 600)
         )
         @gateway.plugin_registrar.load_manifests(
@@ -82,9 +82,22 @@ module KnowledgeSDK
                         "available"
                       end
                     end
+                  when "automation"
+                    if !context.agent.permits?("orchestration:read")
+                      "not_available"
+                    else
+                      # Availability checks only sanitized sources, never worker liveness.
+                      responses = %w[kg.orchestration.schedules kg.orchestration.jobs].map do |id|
+                        filters = { "limit" => 1 }
+                        filters["include_next_due"] = false if id == "kg.orchestration.schedules"
+                        invoke(id, filters, context.agent)
+                      end
+                      responses.any? { |response| response.success? && %w[ok partial].include?(response.payload["status"]) } ? "available" :
+                        responses.any? { |response| response.success? && response.payload["status"] == "empty" } ? "empty" : "not_available"
+                    end
                   else "unsupported"
                   end
-          { "feature" => feature, "state" => state, "reason" => state == "unsupported" ? "not_implemented" : nil }
+          { "feature" => feature, "state" => state, "reason" => state == "unsupported" ? (%w[calendar hermes os].include?(feature) ? "not_connected" : "not_implemented") : nil }
         end
         AgentPlatform::HandlerResult.new(payload: { "features" => features }, why: "Only implemented, policy-visible read features are advertised.")
       end

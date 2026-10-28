@@ -1,6 +1,6 @@
 # Dashboard presentation API v1 — P0 contract
 
-Status: accepted design, 2026-10-25; the P1-P5 API/browser subsets are implemented. The `/api/v1` surface is
+Status: accepted design, 2026-10-25; the P1-P6 API/browser subsets are implemented. The `/api/v1` surface is
 optional, local, authenticated and canonically read-only. See
 [Architecture](Architecture.md) for storage/authentication and
 [Dependency Evaluation](Dependency%20Evaluation.md) for compatibility evidence.
@@ -199,8 +199,8 @@ phase: `activity:read` permits safe existing change-history projections (P3);
 `health:read` permits typed laboratory rows for visible subjects in addition to
 `dataset:read` and `graph:read` (implemented P5); `orchestration:read` permits sanitized configured
 KG schedule/job metadata (P6); `notification:read` permits safe informational
-notification metadata (P6). `activity:read` is registered in P3 and `health:read` in P5. P6 permission names
-remain reserved design contracts without implemented authority. No run/cancel/enable/ack/write power is implied.
+notification metadata (P6). `activity:read` is registered in P3 and `health:read` in P5. P6 orchestration:read and notification:read are registered with their typed
+read manifests; they grant no operational control authority. No run/cancel/enable/ack/write power is implied.
 
 Optional grants come from the operator settings at startup. The explicit capability
 allow-list is exactly the registered data handlers below for enabled features and
@@ -441,7 +441,7 @@ Diagnosis and treatment recommendations are unavailable.
 
 ### Operational inventory (P6)
 
-| GET path | Filters | Planned capability / permissions |
+| GET path | Filters | Capability / permissions |
 |---|---|---|
 | `/automation/schedules` | limit, cursor | `kg.orchestration.schedules` / `orchestration:read` |
 | `/automation/jobs` | `status`, limit, cursor | `kg.orchestration.jobs` / `orchestration:read` |
@@ -467,7 +467,38 @@ are permitted; unknown provenance is not authorization. Durable job summaries us
 the same rule. Hidden/protected items are omitted before pagination. Missing store
 is unavailable, existing empty store is empty, no store is created to change that.
 Hermes and OS jobs are `not_connected`. No fake worker heartbeat, calendar events
-or automatic notification acknowledgement.
+or automatic notification acknowledgement. Runtime records cap at 10,000/source,
+files at 1 MiB and total reads at 16 MiB; missing/invalid/symlinked sources remain
+unavailable. Protected/restricted records and hidden referenced identities are
+omitted even from generic summaries. Started/completed times require an exact
+existing execution/workflow/event/status join. See
+[Read-only operational inventory](../Event-Driven%20Orchestration/Read%20Inventory.md).
+
+Schedules require an explicitly selected owner-only SDK-format file outside the
+Vault, with exact known schema keys, no per-schedule timezone and at most 1,000
+schedules/64 KiB. The optional authoritative runner IANA zone applies to the whole
+configuration. `last_recorded_run` and `worker_health` are null. `next_due` is a
+strictly future cron match, not proof of execution; `next_due_status` distinguishes
+calculated/disabled/unknown_execution_timezone/no_match_within_366_days/
+calculation_bound_reached/not_requested. The Gateway-only optional
+include_next_due:false disables calculation for availability probes; the HTTP route
+retains its accepted filters and normal calculation. The existing CronExpression predicate is unchanged;
+search caps at 527,040 minutes/expression and 1,000,000 checks/request. Unsupported
+calculation is partial with next_due_unavailable. Only per-request memoization.
+Schedules order by ascending id; jobs/notifications by descending timestamp/id.
+The shared 1–100 limit/default 25 and visible-source cursor rules apply.
+
+`/dashboard/overview` returns contacts/captures/activity/notifications under
+`data.widgets`, each a complete widget envelope with an independent error and a
+two-second child deadline (at most eight seconds total). Optional as_of is an ISO
+date for contact signals; other sources retain their own existing window semantics.
+The browser requests the same sources independently and renders early results.
+No owner/subject is selected implicitly. Polls watch at most 12 read contexts with
+two concurrent requests and a 12-second cycle budget. Visible tabs use 30s cadence,
+60/120/300s failure backoff and <=10% jitter. Poll headers prevent idle extension.
+Changes/409/404 contexts clear old results and show stale reload; transient errors
+show delayed refresh. Hidden tabs/filter/navigation/logout abort obsolete reads.
+No SSE or disk cache is introduced.
 
 ## Contract evolution and handoff gates
 
@@ -500,8 +531,8 @@ metadata with result:null and P1 only admits synchronous read contracts.
 P1 supplies auth, availability, search and owned-job infrastructure; P2 supplies the
 browser shell; P3 supplies Contacts/Capture/Activity routes and page integration.
 P4 supplies typed Finance routes and page integration. P5 supplies typed laboratory
-routes and the Medical page. P6 routes remain absent
-(404) and their pages unavailable. Later phases add their manifests,
+routes and the Medical page. P6 supplies the three typed operational routes, Agenda,
+Home composition and bounded visible-tab refresh. Future extensions add their manifests,
 permission semantics, typed SDK methods, strict output schemas and fixtures together.
 Changes to these accepted design names/semantics require a Progress decision with
 updated consumers/tests; a breaking implemented contract requires a version change.

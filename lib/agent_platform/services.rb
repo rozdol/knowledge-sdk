@@ -7,7 +7,7 @@ module AgentPlatform
     attr_reader :vault_root, :run_id, :actor_id, :clock, :event_bus
 
     def initialize(vault_root:, run_id:, actor_id: nil, clock: nil, event_bus: nil,
-                   notification_store: nil, dataset_engine_factory: nil, read_only: false)
+                   notification_store: nil, dataset_engine_factory: nil, read_only: false, operational_reader_factory: nil)
       @vault_root = File.expand_path(vault_root.to_s).freeze
       @run_id = run_id.to_s.freeze
       @actor_id = actor_id && actor_id.to_s.freeze
@@ -15,6 +15,7 @@ module AgentPlatform
       @event_bus = event_bus
       @notification_store = notification_store
       @dataset_engine_factory = dataset_engine_factory
+      @operational_reader_factory = operational_reader_factory
       @read_only = read_only
       raise ArgumentError, "read-only services require a Dataset reader factory" if read_only && !dataset_engine_factory
     end
@@ -153,6 +154,12 @@ module AgentPlatform
           question, from: from, to: to, as_of: as_of,
           propose_recommendations: propose_recommendations
         )
+      end
+    end
+
+    def operational_reader(context)
+      context.memoize(:operational_reader) do
+        @operational_reader_factory ? @operational_reader_factory.call : KnowledgeOrchestration::Inventory.new(vault_root: vault_root)
       end
     end
 

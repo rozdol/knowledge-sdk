@@ -1,4 +1,4 @@
-# Optional Dashboard — P5
+# Optional Dashboard — P6
 
 P5 adds subject-scoped laboratory history and trends to typed Finance reports,
 Contacts, Captures and Knowledge Activity in the
@@ -7,8 +7,8 @@ six category pages. Exact identity search and availability are connected to real
 SDK reads; Contacts ranking/profiles/relations, Capture lists/details and independent
 search sources are connected. Knowledge Activity requires the opt-in activity:read
 grant plus each included source permission. Finance requires all of `finance:read`,
-`dataset:read` and `graph:read`; default grants are unchanged. Health requires all of `health:read`, `dataset:read` and `graph:read`. Overview and
-operational inventory APIs arrive in later phases. Their pages explain what is
+`dataset:read` and `graph:read`; default grants are unchanged. Health requires all of `health:read`, `dataset:read` and `graph:read`. KG operational reads and Home composition are available in P6 with separate opt-in
+orchestration/notification grants. Calendar, Hermes and OS adapters remain absent. Their pages explain what is
 unavailable; unsupported API routes return 404. There are no editing,
 approval, submission, fetch, plugin-install or schedule-control endpoints.
 
@@ -72,8 +72,8 @@ Optional `--settings FILE` reads an owner-only external JSON object:
 Unknown keys, wildcard/unknown permission strings and invalid values fail startup.
 The default grants match the example. Private/restricted grants require explicit
 operator settings. Only the fixed implemented read-capability allow-list can run,
-even if settings name other reserved domain-read grants. Schedule settings are
-reserved for P6 and explicitly rejected in P1. Configuration/policy changes require
+even if settings name other reserved domain-read grants. Optional `schedule_config` and `execution_timezone` configure the P6 read inventory
+as described below. Configuration/policy changes require
 restart and therefore invalidate all sessions and jobs.
 
 ## Authenticate and read
@@ -190,8 +190,8 @@ Static source files are package-owned. The server generates a fixed allow-list
 with content-hashed JS/CSS/SVG URLs in memory at startup. Restart after an upgrade
 and reload open tabs. No assets, configuration or scripts are loaded from a Vault.
 Session data responses include `X-Dashboard-Session-Expires-At`, allowing the browser
-to revalidate expiry without extending idle time through polling. No ordinary
-widget refresh polling is implemented before P6.
+to revalidate expiry without extending idle time through polling. Visible-tab widget refresh uses bounded polls without extending idle expiry; see
+the P6 refresh behavior below.
 
 Chromium/Firefox desktop/mobile browser checks cover the shell, Contacts/Memory
 and Finance pages. Latest-stable Ruby,
@@ -273,3 +273,47 @@ No clinical downsampling or inferred ranges are supplied. Diagnosis, treatment,
 upload/OCR and clinical editing remain unavailable. See [Typed laboratory reads](../Health%20Plugin/Laboratory%20Reads.md)
 for exact compatible storage layouts and source limits. Existing write templates
 and conversational import behavior are unchanged.
+
+## KG automation, Home and refresh
+
+Enable `orchestration:read` for schedules/durable workflow jobs and `notification:read`
+for informational notifications. Default grants are unchanged. The external settings
+may select an explicit trusted SDK-format schedule file outside the Vault:
+
+```json
+{"version":1,"permissions":["graph:read","capture:read","intelligence:read","activity:read","orchestration:read","notification:read"],"schedule_config":"/operator/config/schedules.yml","execution_timezone":"Europe/Berlin"}
+```
+
+The path is an operator-selected placeholder, never a browser argument. Select the
+actual trusted configuration used by your independent KG runner; protect the file
+with owner-only permissions (0600) and keep it outside the Vault. The host validates
+it at startup and revalidates edits on reads. No file is discovered in notes. Invalid
+configuration, symlinks or unknown keys are refused. This does not start a runner.
+The runner timezone is optional and independent of the required display timezone;
+without it, next due remains unknown. Changing settings, permissions, selected path
+or runner zone requires restart; editing the selected schedule contents does not.
+
+Agenda separates configured schedules, durable workflow records and sanitized
+notifications. Enabled is not running; recorded running status is not a worker
+heartbeat. Worker health and schedule last-run time remain unknown. Next due is a
+strictly future cron match, using the existing five-field conjunction and a bounded
+366-day search; worker activity and unchanged slot deduplication can suppress actual
+execution. No per-schedule zone is inferred. Calendar, Hermes and OS jobs remain
+explicitly not connected. There are no job/schedule controls or notification
+acknowledgements. Free-form notification messages, job outputs and exception text
+are never displayed. Missing runtime stores stay unavailable and are not created.
+
+Home presents recorded contact signals, recent Captures, knowledge changes and at
+most five safe notifications as independent sources. Links open detailed categories;
+Finance and Medical still require explicit scope selection. Recorded dates are not
+calendar appointments. A failed/slow source does not prevent the others from loading.
+
+Visible authenticated tabs check current reads every 30 seconds, backing off to
+60/120/300 seconds after failures, with up to 10% jitter. Hidden tabs, navigation,
+filter changes and logout abort obsolete polls. Polls do not extend idle expiry.
+Transient failures show a delayed-refresh notice; changes or lost cursor/record
+context clear old results and show a stale view with a reload action. Reload to
+select fresh filters/scopes. A cycle watches at most 12 read contexts, with two
+requests at once and a 12-second budget. No report cache or external fetch is added.
+See [Read-only operational inventory](../Event-Driven%20Orchestration/Read%20Inventory.md)
+for schemas, privacy, read bounds and timing limitations.

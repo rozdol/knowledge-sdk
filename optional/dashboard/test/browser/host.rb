@@ -31,12 +31,17 @@ engine.execute(KnowledgeGraph::CreateCapture.new(capture_id: "capture_0000000000
   captured_at: Time.now.getutc.iso8601, language: "en", source: "test"))
 finance = ARGV.include?("--finance")
 health = ARGV.include?("--health")
+operations = ARGV.include?("--operations")
+require_relative "../../../../test/agent_platform/operational_fixture" if operations
+schedule_config = OperationalFixture.build(vault, operator) if operations
 require_relative "../../../../test/agent_platform/health_fixture" if health
 HealthReadFixture.build(vault, today: Time.now.utc.to_date) if health
 require_relative "finance_fixture" if finance
 DashboardFinanceFixture.build(vault) if finance
 settings_file = File.join(operator, "settings.json")
-File.write(settings_file, JSON.generate(version: 1, permissions: %w[graph:read capture:read intelligence:read activity:read] + (finance ? %w[finance:read dataset:read] : []) + (health ? %w[health:read dataset:read] : [])), mode: "w", perm: 0o600)
+settings_values = { version: 1, permissions: %w[graph:read capture:read intelligence:read activity:read] + (finance ? %w[finance:read dataset:read] : []) + (health ? %w[health:read dataset:read] : []) + (operations ? %w[orchestration:read notification:read] : []) }
+settings_values.merge!(schedule_config: schedule_config, execution_timezone: "Europe/Berlin") if operations
+File.write(settings_file, JSON.generate(settings_values), mode: "w", perm: 0o600)
 secret = SecureRandom.urlsafe_base64(32)
 secret_file = File.join(operator, "secret")
 File.write(secret_file, secret, mode: "w", perm: 0o600)

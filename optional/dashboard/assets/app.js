@@ -1,4 +1,4 @@
-import { API } from "./api.js";
+import { API, RefreshLoop } from "./api.js";
 import { element, button, Widget, Drawer, pagination, timestamp } from "./widgets.js";
 
 const PAGES = {
@@ -29,6 +29,7 @@ let expiresAt = null;
 let lastInput = '';
 let main = null;
 const api = new API({ onExpired: () => lock('Your session expired. Sign in again to continue.'), onExpiry: scheduleExpiry });
+const refresh = new RefreshLoop(api, { active: () => Boolean(context), changed: sourceChanged, delayed: refreshDelayed });
 
 function message(error) {
   return ({ authentication_required: 'The secret was not accepted. Please try again.', rate_limited: 'Too many requests. Wait a minute and try again.',
@@ -55,6 +56,7 @@ function link(path, label, className = '') {
   return node;
 }
 function lock(notice = '') {
+  refresh.stop();
   epoch += 1; context = null; lastInput = ''; main = null;
   clearTimeout(expiryTimer); expiresAt = null; drawer.close(); api.clear();
   root.replaceChildren(); root.setAttribute('aria-busy', 'false');
@@ -105,6 +107,7 @@ function navigate(path, replace = false) {
   if (context) renderPage();
 }
 function renderPage() {
+  refresh.stop();
   api.cancelAll(); drawer.close(); epoch += 1;
   const path = PAGES[location.pathname] ? location.pathname : '/';
   if (location.pathname !== path || location.search || location.hash) history.replaceState(null, '', path);
@@ -143,6 +146,7 @@ function renderPage() {
     captureList(main, false);
     activityList(main, false, true);
   }
+  else if (path === '/agenda') agendaPage();
   else if (path === '/contacts') contactsPage();
   else if (path === '/finance') financePage();
   else if (path === '/medical') medicalPage();
@@ -157,9 +161,10 @@ function renderPage() {
   }
   content.append(main);
   const footer = element('footer', 'page-footer'); footer.append(element('span', '', 'KNOWLEDGE SDK'), element('span', '', `Display timezone: ${context.timezone}`)); content.append(footer);
-  shell.append(aside, content); root.append(shell); heading.focus({ preventScroll: true });
+  shell.append(aside, content); root.append(shell); heading.focus({ preventScroll: true }); refresh.start();
 }
 async function signOut() {
+  refresh.stop();
   const generation = ++epoch;
   context = null; clearTimeout(expiryTimer); expiresAt = null;
   api.cancelAll(); drawer.close(); root.setAttribute('aria-busy', 'true');
@@ -198,12 +203,22 @@ function home() {
       const labels = { search: 'Identity search', contacts: 'Contact summaries', memory: 'Captures & activity', finance: 'Finance reports', medical: 'Laboratory history', automation: 'KG automation', calendar: 'Calendar', learning: 'Learning progress', hermes: 'Hermes jobs', os: 'System jobs' };
       for (const feature of (result.data?.features || []).slice(0, 10)) {
         const row = element('li');
-        row.append(element('span', '', labels[feature.feature] || 'Other read'), element('span', feature.state === 'available' || feature.state === 'empty' ? 'feature-ready' : 'muted', feature.state === 'available' ? 'Ready' : feature.state === 'empty' ? 'Ready · empty' : 'Not available yet')); list.append(row);
+        row.append(element('span', '', labels[feature.feature] || 'Other read'), element('span', feature.state === 'available' || feature.state === 'empty' ? 'feature-ready' : 'muted', feature.state === 'available' ? 'Ready' : feature.state === 'empty' ? 'Ready · empty' : feature.reason === 'not_connected' ? 'Not connected' : 'Not available yet')); list.append(row);
       }
       available.render(result, { content: list, timezone: context.timezone, message: result.status === 'unavailable' ? 'This view is not available with the current access permissions.' : null });
     } catch (error) { if (generation === epoch && error.name !== 'AbortError') available.render({ status: 'error' }, { message: message(error), retry: load }); }
   }
   load();
+  const overview = element('div', 'widget-grid home-overview'); main.append(overview);
+  const tasks = [];
+  const calendar = new Widget('Calendar'); calendar.render({ status: 'unavailable' }, { message: 'Calendar integration is not connected. Recorded Capture and change-history dates are not upcoming appointments.' }); overview.append(calendar.node);
+  tasks.push(homeSummary(overview, { id: 'home-contacts', title: 'Recorded contact signals', path: '/api/v1/contacts/top', params: { as_of: displayDate() }, target: '/contacts', label: item => item.name, detail: item => contactDetail(item, displayDate()) }));
+  tasks.push(homeSummary(overview, { id: 'home-captures', title: 'Recent Captures', path: '/api/v1/captures', params: { limit: 5 }, target: '/memory', label: item => `${item.title} · Captured ${timestamp(item.captured_at, context.timezone)} (recorded time)`, detail: captureDetail }));
+  tasks.push(homeSummary(overview, { id: 'home-activity', title: 'Recent knowledge changes', path: '/api/v1/activity', params: { limit: 5 }, target: '/memory', label: item => `${item.summary} · ${timestamp(item.created_at, context.timezone)} (recorded time)` }));
+  tasks.push(operationalPanel(overview, { id: 'home-notifications', title: 'Recent KG notifications', path: '/api/v1/notifications', compact: true }));
+  const worker = async () => { while (tasks.length && generation === epoch) await tasks.shift()(); };
+  Promise.all([worker(), worker()]);
+  const scopes = new Widget('Finance & laboratory views'); const choices = element('div'); choices.append(element('p', 'muted', 'Select an explicit owner or subject in the category before reading reports.'), link('/finance', 'Choose a financial owner →', 'inline-link'), element('br'), link('/medical', 'Choose a laboratory subject →', 'inline-link'), element('br'), link('/agenda', 'Browse KG automation →', 'inline-link')); scopes.render({ status: 'ok' }, { content: choices }); overview.append(scopes.node);
 }
 function searchPanel(parent) {
   const area = element('div', 'search-area');
@@ -725,6 +740,96 @@ function labChart(group) {
   }
   svg.append(shape('text', { x: 5, y: 25, fill: '#3f514a', 'font-size': 12 }, String(high)), shape('text', { x: 5, y: 195, fill: '#3f514a', 'font-size': 12 }, String(low)), shape('text', { x: 55, y: 225, fill: '#3f514a', 'font-size': 12 }, new Date(start).toISOString().slice(0, 10)), shape('text', { x: 480, y: 245, fill: '#3f514a', 'font-size': 12 }, new Date(finish).toISOString().slice(0, 10)));
   figure.append(svg); return figure;
+}
+
+function refreshDelayed(delayed) {
+  if (!main || !context) return;
+  main.querySelector('.refresh-notice')?.remove();
+  if (delayed) { const notice = element('p', 'scope-notice refresh-notice', 'Refresh is delayed. Showing the previous read; another check will use a longer interval.'); notice.setAttribute('role', 'status'); main.prepend(notice); }
+}
+function sourceChanged() {
+  if (!context || !main) return;
+  refresh.stop(); api.cancelAll(); drawer.close(); epoch += 1;
+  const widget = new Widget('Recorded sources changed');
+  widget.render({ status: 'stale' }, { message: 'Reload this view to read current records. Previous results have been cleared.', retry: renderPage });
+  main.replaceChildren(widget.node);
+}
+function operationalPanel(parent, { id, title, path, filter, compact = false }) {
+  const area = element('section', 'domain-list operational-list'), widget = new Widget(title, 'KG runtime metadata only. Configured does not mean running.');
+  const controls = element('form', 'domain-filters'); controls.method = 'post'; controls.action = '/';
+  let select = null;
+  if (filter) {
+    const label = element('label', '', filter[1]); label.htmlFor = id + '-filter'; select = element('select'); select.id = label.htmlFor;
+    for (const value of ['', ...filter[2]]) { const option = element('option', '', value || 'All recorded states'); option.value = value; select.append(option); }
+    const submit = element('button', 'button secondary', 'Apply filters'); submit.type = 'submit'; controls.append(label, select, submit); area.append(controls);
+  }
+  area.append(widget.node); parent.append(area);
+  const generation = epoch;
+  let serial = 0, index = 0, cursors = [null], applied = '';
+  async function load(restart = false) {
+    if (restart) { index = 0; cursors = [null]; }
+    const current = ++serial;
+    widget.render({ status: 'loading' }, { message: 'Reading permitted recorded metadata…' });
+    const params = { limit: compact ? 5 : 25 };
+    if (filter && applied) params[filter[0]] = applied;
+    if (cursors[index]) params.cursor = cursors[index];
+    try {
+      const result = await api.get(path, params, id);
+      if (generation !== epoch || current !== serial) return;
+      const body = element('div'), list = element('ul', 'operational-records');
+      for (const item of result.data?.items || []) {
+        const li = element('li');
+        if (path.endsWith('schedules')) {
+          li.append(element('strong', '', item.description || item.id), element('p', 'mono', `${item.id} · Cron: ${item.cron}`),
+            element('p', '', `${item.enabled ? 'Configured and enabled' : 'Configured and disabled'} · Source: KG`),
+            element('p', 'small', `Runner timezone: ${item.execution_timezone ?? 'Unknown'} · Next due: ${item.next_due ? timestamp(item.next_due, item.execution_timezone) : 'Unknown'} (${item.next_due_status.replaceAll('_', ' ')})`),
+            element('p', 'small muted', 'Last recorded run: Unknown · Worker health: Unknown'));
+        } else if (path.endsWith('jobs')) {
+          li.append(element('strong', '', item.workflow), element('p', '', `${item.status} · Recorded progress: ${item.progress}% · Source: KG`),
+            element('p', 'small', `Created: ${timestamp(item.created_at, context.timezone)} · Updated: ${timestamp(item.updated_at, context.timezone)}`),
+            element('p', 'small', `Started: ${timestamp(item.started_at, context.timezone)} · Completed: ${timestamp(item.completed_at, context.timezone)}`),
+            element('p', 'small muted', `${item.outcome} · Worker health: Unknown`));
+        } else li.append(element('strong', '', item.label), element('p', 'small', `${timestamp(item.timestamp, context.timezone)} · Source: KG · Informational only`));
+        li.append(element('p', 'mono small muted', item.id)); list.append(li);
+      }
+      body.append(list);
+      if (!compact) body.append(pagination(result.data?.page, { index: index + 1, back: index > 0 ? () => { index -= 1; load(); } : null, next: cursor => { cursors[++index] = cursor; load(); } }));
+      if (compact) body.append(link('/agenda', 'Browse KG automation →', 'inline-link'));
+      if (index >= 4 && result.data?.page?.next_cursor) body.append(element('p', 'muted', 'Five-page browsing limit reached. Refine the filters.'));
+      widget.render(result, { content: body, timezone: context.timezone, message: result.status === 'unavailable' ? 'This source is unavailable with the current permissions, configuration or recorded storage.' : result.status === 'empty' ? 'No permitted recorded items in this source.' : null });
+    } catch (error) { if (generation === epoch && current === serial && error.name !== 'AbortError') widget.render({ status: 'error' }, { message: message(error), retry: () => load(true) }); }
+  }
+  select?.addEventListener('change', () => { serial += 1; api.cancel(id); widget.render({ status: 'empty' }, { message: 'Apply filters to read the selected state.' }); });
+  controls.addEventListener('submit', event => { event.preventDefault(); applied = select.value; load(true); });
+  if (!compact) load();
+  return load;
+}
+function agendaPage() {
+  const unavailable = new Widget('Calendar & reminders'); unavailable.render({ status: 'unavailable' }, { message: 'No calendar or reminder service is connected. Medication recurrence and automation cron are separate sources.' }); main.append(unavailable.node);
+  main.append(element('p', 'scope-notice', 'This browser cannot run, cancel, enable or alter jobs. The external KG runner operates independently while this page is closed. Hermes jobs: Not connected. OS jobs: Not connected.'));
+  operationalPanel(main, { id: 'schedules', title: 'Configured KG schedules', path: '/api/v1/automation/schedules' });
+  operationalPanel(main, { id: 'workflow-jobs', title: 'Durable workflow jobs', path: '/api/v1/automation/jobs', filter: ['status', 'Workflow job status', ['queued', 'running', 'succeeded', 'failed', 'cancelled']] });
+  operationalPanel(main, { id: 'notifications', title: 'KG notifications', path: '/api/v1/notifications', filter: ['kind', 'Notification kind', ['info', 'briefing', 'opportunity', 'relationship', 'goal', 'proposal', 'reminder', 'digest', 'warning']] });
+}
+function homeSummary(parent, { id, title, path, params, target, label, detail }) {
+  const widget = new Widget(title, 'Each source has its own update time. Recorded history may differ between views.'); parent.append(widget.node);
+  const generation = epoch;
+  async function load() {
+    widget.render({ status: 'loading' }, { message: 'Reading this permitted source…' });
+    try {
+      const result = await api.get(path, params, id);
+      if (generation !== epoch) return;
+      const body = element('div'), list = element('ul', 'operational-records');
+      for (const item of (result.data?.items || []).slice(0, 5)) {
+        const li = element('li');
+        if (detail) li.append(button(label(item), () => detail(item), 'record-link')); else li.append(element('span', '', label(item)));
+        list.append(li);
+      }
+      body.append(list, link(target, 'Browse this category →', 'inline-link'));
+      widget.render(result, { content: body, timezone: context.timezone, message: result.status === 'unavailable' ? 'This recorded source is unavailable with the current permissions or data.' : result.status === 'empty' ? 'No permitted recorded items.' : null });
+    } catch (error) { if (generation === epoch && error.name !== 'AbortError') widget.render({ status: 'error' }, { message: message(error), retry: load }); }
+  }
+  return load;
 }
 
 window.addEventListener('popstate', () => { if (context) renderPage(); });

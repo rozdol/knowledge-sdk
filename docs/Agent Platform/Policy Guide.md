@@ -15,6 +15,9 @@ Core permissions are:
 - `health:read` plus `dataset:read` and `graph:read` for typed laboratory reads;
   restricted clinical Datasets, rows and subjects require both `dataset:restricted`
   and `graph:restricted`. Health read permission grants no clinical write authority;
+- `orchestration:read` for sanitized configured KG schedules/durable workflow jobs,
+  and `notification:read` for generic informational metadata. Neither permits
+  run/cancel/resume/replay/enable/acknowledge actions; protected records remain omitted;
 - `proposal:create`, `proposal:read`, and `proposal:submit`;
 - `telemetry:read_all` for administrative cross-agent trace access.
 

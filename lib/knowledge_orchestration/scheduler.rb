@@ -82,7 +82,11 @@ module KnowledgeOrchestration
 
   class ScheduleLoader
     def load(path)
-      payload = YAML.safe_load(File.read(path.to_s), aliases: false)
+      parse(File.read(path.to_s))
+    end
+
+    def parse(content)
+      payload = YAML.safe_load(content, aliases: false)
       raise InvalidSchedule, "schedule file must contain an object" unless payload.is_a?(Hash)
       data = payload.transform_keys(&:to_s)
       raise InvalidSchedule, "unsupported schedule schema" unless data.fetch("schema_version", 1) == 1

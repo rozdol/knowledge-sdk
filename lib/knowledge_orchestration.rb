@@ -7,6 +7,7 @@ require_relative "knowledge_orchestration/cache"
 require_relative "knowledge_orchestration/workflow"
 require_relative "knowledge_orchestration/runtime"
 require_relative "knowledge_orchestration/scheduler"
+require_relative "knowledge_orchestration/inventory"
 require_relative "knowledge_orchestration/engine"
 require_relative "knowledge_orchestration/cli"
 

@@ -9,6 +9,7 @@ module AgentPlatform
       ReadViews.register(registry, services)
       FinanceReads.register(registry, services)
       HealthReads.register(registry, services)
+      OperationalReads.register(registry, services)
       register_entity_handlers(registry, services)
       register_graph_handlers(registry, services)
       register_dataset_handlers(registry, services)

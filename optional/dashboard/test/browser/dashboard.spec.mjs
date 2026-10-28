@@ -1,5 +1,5 @@
 import { test, expect, login } from './fixtures.mjs';
-import { writeFile } from 'node:fs/promises';
+import { writeFile, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 test('real login, search, detail, keyboard navigation and logout', async ({ page, host }) => {
@@ -347,4 +347,86 @@ test('Medical series failure stays independent and obsolete subject results are 
   await expect(history.locator('tbody tr')).toHaveCount(0);
   await expect(trends.locator('svg')).toHaveCount(0);
   expect(page.url()).toBe(host.origin + '/medical');
+});
+
+test('P6 Agenda shows safe KG sources and Home isolates a failed widget', async ({ page, operationalHost: host }) => {
+  const errors = [], external = [];
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('request', request => { if (!request.url().startsWith(host.origin)) external.push(request.url()); });
+  await login(page, host, '/agenda');
+  const jobs = page.locator('.widget').filter({ has: page.getByRole('heading', { name: 'Durable workflow jobs', exact: true }) });
+  await expect(jobs).toContainText('KG workflow failed');
+  await expect(jobs).toContainText('Recorded progress: 100%');
+  await expect(page.getByText('Configured and enabled · Source: KG', { exact: true })).toBeVisible();
+  await expect(page.getByText('Last recorded run: Unknown · Worker health: Unknown', { exact: true })).toHaveCount(2);
+  await expect(page.getByText('KG digest notification', { exact: true })).toBeVisible();
+  await expect(page.locator('main')).not.toContainText('never expose');
+  expect(await page.evaluate(() => window.injected)).toBeUndefined();
+  expect(await page.locator('main script').count()).toBe(0);
+  await page.getByLabel('Workflow job status', { exact: true }).selectOption('failed');
+  await jobs.locator('..').getByRole('button', { name: 'Apply filters', exact: true }).click();
+  await expect(jobs.locator('.operational-records > li')).toHaveCount(1);
+  await expect(jobs).toContainText('failed');
+  await page.evaluate(() => scrollTo(0, 0));
+  await page.screenshot({ path: `../../output/playwright/p6-agenda-${test.info().project.name}.png`, fullPage: true });
+  await page.route('**/api/v1/activity?**', route => route.fulfill({ status: 500, json: { error: { code: 'internal_error' } } }));
+  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Home', exact: true }).click();
+  const activity = page.locator('.widget').filter({ has: page.getByRole('heading', { name: 'Recent knowledge changes', exact: true }) });
+  await expect(activity).toHaveAttribute('data-state', 'error');
+  await expect(page.getByRole('button', { name: /Synthetic research resource.*Captured/ })).toBeVisible();
+  await expect(page.getByText('KG digest notification', { exact: true })).toBeVisible();
+  await expect(page.getByText('Calendar integration is not connected.', { exact: false })).toBeVisible();
+  await expect(page.locator('.feature-list li').filter({ hasText: 'KG automation' })).toContainText('Ready');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+  expect(errors).toEqual([]); expect(external).toEqual([]);
+  await page.screenshot({ path: `../../output/playwright/p6-home-${test.info().project.name}.png`, fullPage: true });
+});
+
+test('P6 refresh uses visible-tab polls, backoff, source invalidation and logout cancellation', async ({ page, operationalHost: host }) => {
+  await page.clock.install();
+  await page.addInitScript(() => { Math.random = () => 0; });
+  await login(page, host, '/agenda');
+  await expect(page.locator('.widget[aria-busy="true"]')).toHaveCount(0);
+  let polls = 0, fail = true;
+  await page.route('**/api/v1/**', async route => {
+    if (route.request().headers()['x-dashboard-poll'] === '1') {
+      polls += 1;
+      if (fail) { await route.fulfill({ status: 503, json: { error: { code: 'service_unavailable' } } }); return; }
+    }
+    await route.continue();
+  });
+  await page.clock.runFor(31000);
+  await expect(page.getByText('Refresh is delayed.', { exact: false })).toBeVisible();
+  const first = polls;
+  await page.clock.runFor(58000); expect(polls).toBe(first);
+  await page.clock.runFor(4000);
+  await expect.poll(() => polls).toBeGreaterThan(first);
+  const second = polls;
+  await page.clock.runFor(118000); expect(polls).toBe(second);
+  await page.clock.runFor(4000);
+  await expect.poll(() => polls).toBeGreaterThan(second);
+  const third = polls;
+  await page.clock.runFor(298000); expect(polls).toBe(third);
+  fail = false;
+  await page.clock.runFor(4000);
+  await expect.poll(() => polls).toBeGreaterThan(third);
+  await expect(page.locator('.refresh-notice')).toHaveCount(0);
+  await page.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')); });
+  const hidden = polls;
+  await page.clock.runFor(120000); expect(polls).toBe(hidden);
+  await page.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => false }); document.dispatchEvent(new Event('visibilitychange')); });
+  const path = Object.keys(host.files).find(path => path.includes('/jobs/workflow-job_'));
+  const bytes = await readFile(path, 'utf8');
+  try {
+    const row = JSON.parse(bytes); row.progress = row.progress === 99 ? 98 : 99;
+    await writeFile(path, JSON.stringify(row));
+    await page.clock.runFor(31000);
+    await expect(page.getByRole('heading', { name: 'Recorded sources changed', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Durable workflow jobs', exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Try again', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Durable workflow jobs', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+    await expect(page.getByLabel('Access secret', { exact: true })).toBeVisible();
+    const signedOut = polls; await page.clock.runFor(120000); expect(polls).toBe(signedOut);
+  } finally { await writeFile(path, bytes); }
 });

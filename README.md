@@ -95,8 +95,9 @@ It is installed separately and is not required by ordinary CLI commands. The
 browser provides contact ranking/profiles/relations, Capture search/details,
 permitted knowledge-change history, independent search sources and typed Finance
 reports with explicit visible owner/account selection, plus subject-scoped laboratory
-history and separate analyte series. Finance and Health access are opt-in; automation
-widgets remain unavailable until their later phase.
+history and separate analyte series. Agenda adds sanitized KG schedules, workflow
+jobs and notifications; Home composes independent recorded sources. Visible-tab
+refresh clears stale results after source changes. Domain access is opt-in.
 Browsing never creates or migrates Dataset storage. See the
 [Dashboard Operator Guide](docs/Dashboard/Operator%20Guide.md).
 

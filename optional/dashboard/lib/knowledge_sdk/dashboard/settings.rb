@@ -6,7 +6,7 @@ module KnowledgeSDK
       PERMISSIONS = %w[graph:read capture:read intelligence:read graph:private graph:restricted
                        capture:restricted dataset:read dataset:restricted finance:read finance:restricted
                        activity:read health:read orchestration:read notification:read].freeze
-      attr_reader :vault, :timezone, :secret_digest, :port, :permissions, :display_label, :dataset_path
+      attr_reader :vault, :timezone, :secret_digest, :port, :permissions, :display_label, :dataset_path, :schedule_config, :execution_timezone
 
       def initialize(vault:, timezone:, secret_file:, port: 8765, settings_file: nil,
                      config_path: KnowledgeSDK.config_path, dataset_path: nil)
@@ -38,9 +38,24 @@ module KnowledgeSDK
           raise ConfigurationError, "invalid display label"
         end
         @display_label = @display_label.freeze
-        # Operational inventory is P6; accept no unvalidated future configuration.
-        if values["schedule_config"] || values["execution_timezone"]
-          raise ConfigurationError, "schedule configuration is not available in P1"
+        @schedule_config = nil
+        unless values["schedule_config"].nil? || values["schedule_config"].is_a?(String)
+          raise ConfigurationError, "invalid schedule configuration"
+        end
+        unless values["execution_timezone"].nil? || (values["execution_timezone"].is_a?(String) && values["execution_timezone"].length.between?(1, 100))
+          raise ConfigurationError, "invalid execution timezone"
+        end
+        @execution_timezone = values["execution_timezone"] && TZInfo::Timezone.get(values["execution_timezone"].to_s).identifier.freeze
+        if values["schedule_config"]
+          unless values["schedule_config"].is_a?(String) && values["schedule_config"].length.between?(1, 4000)
+            raise ConfigurationError, "invalid schedule configuration"
+          end
+          @schedule_config = File.expand_path(values["schedule_config"]).freeze
+          operator_file(@schedule_config, maximum: 65_536)
+          definitions = KnowledgeOrchestration::Inventory.new(vault_root: @vault, schedule_path: @schedule_config).schedules
+          if definitions.length > 1000 || definitions.map(&:id).uniq.length != definitions.length
+            raise ConfigurationError, "invalid schedule configuration"
+          end
         end
         configured = dataset_path || ENV["KG_DATASET_DB"] || configuration.dataset_db
         candidate = configured.to_s.empty? ? Pathname.new(KnowledgeSDK::DATASET_PATH) : Pathname.new(configured)
@@ -50,7 +65,7 @@ module KnowledgeSDK
                           File.expand_path(candidate.to_s, @vault)
                         end.freeze
         freeze
-      rescue TZInfo::InvalidTimezoneIdentifier, ArgumentError, TypeError, JSON::ParserError
+      rescue TZInfo::InvalidTimezoneIdentifier, ArgumentError, TypeError, JSON::ParserError, KnowledgeOrchestration::InvalidSchedule, KnowledgeOrchestration::InventoryUnavailable, NoMethodError
         raise ConfigurationError, "invalid dashboard configuration"
       end
 
@@ -62,14 +77,20 @@ module KnowledgeSDK
         StructuredDataset::Reader.new(vault_root: vault, database_path: dataset_path)
       end
 
+      def operational_reader
+        zone = execution_timezone && TZInfo::Timezone.get(execution_timezone)
+        KnowledgeOrchestration::Inventory.new(vault_root: vault, schedule_path: schedule_config,
+          execution_timezone: execution_timezone, local_time: zone && ->(time) { zone.to_local(time.getutc) })
+      end
+
       private
 
-      def operator_file(path)
+      def operator_file(path, maximum: 16_384)
         filename = File.expand_path(path.to_s)
         stat = File.lstat(filename)
         real = File.realpath(filename)
         if !stat.file? || stat.symlink? || stat.uid != Process.uid || (stat.mode & 0o077) != 0 ||
-           real == vault || real.start_with?(vault + File::SEPARATOR) || stat.size > 16_384
+           real == vault || real.start_with?(vault + File::SEPARATOR) || stat.size > maximum
           raise ConfigurationError, "operator file must be owner-only, regular and outside the Vault"
         end
         File.read(filename)

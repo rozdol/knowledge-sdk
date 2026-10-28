@@ -37,7 +37,7 @@ class DashboardAppTest < Minitest::Test
     end
   end
 
-  def with_app(schema: true, grants: nil, port: 8765)
+  def with_app(schema: true, grants: nil, port: 8765, operator_settings: {})
     builder = schema ? :with_schema_vault : :with_vault
     public_send(builder) do |vault|
       with_vault do |operator|
@@ -46,9 +46,9 @@ class DashboardAppTest < Minitest::Test
         File.write(filename, secret, mode: "w", perm: 0o600)
         options = { vault: vault, timezone: "Europe/Berlin", secret_file: filename, port: port,
                     config_path: File.join(operator, "config.yml") }
-        if grants
+        if grants || !operator_settings.empty?
           settings_path = File.join(operator, "settings.json")
-          File.write(settings_path, JSON.generate(version: 1, permissions: grants), mode: "w", perm: 0o600)
+          File.write(settings_path, JSON.generate({ version: 1, permissions: grants || %w[graph:read capture:read intelligence:read] }.merge(operator_settings)), mode: "w", perm: 0o600)
           options[:settings_file] = settings_path
         end
         settings = KnowledgeSDK::Dashboard::Settings.new(**options)
@@ -107,7 +107,7 @@ class DashboardAppTest < Minitest::Test
       bridge = app.instance_variable_get(:@bridge)
       agent = app.instance_variable_get(:@sessions).fetch(cookie.split("=", 2).last)[:agent]
       ids = bridge.gateway.discover(agent: agent).map { |item| item["capability_id"] }
-      assert_equal KnowledgeSDK::Dashboard::Bridge::ALLOWED.reject { |id| id == "kg.activity.list" || id.start_with?("kg.finance.") || id.start_with?("kg.health.") }.sort, ids.sort
+      assert_equal KnowledgeSDK::Dashboard::Bridge::ALLOWED.reject { |id| id == "kg.activity.list" || id.start_with?("kg.finance.") || id.start_with?("kg.health.") || id.start_with?("kg.orchestration.") || id == "kg.notifications.list" }.sort, ids.sort
       assert_raises(KnowledgeSDK::Dashboard::HTTPError) { bridge.invoke("kg.proposals.submit", {}, agent) }
       forbidden = bridge.gateway.registry.reference_for("kg.proposals.submit").to_h
       submission = bridge.gateway.issue_request(invocation_token: forbidden["invocation_token"],

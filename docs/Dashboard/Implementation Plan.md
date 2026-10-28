@@ -1,6 +1,6 @@
 # Dashboard implementation plan
 
-Status: P0-P5 complete; P6 has not started. The optional authenticated read host,
+Status: P0-P6 complete; P7 has not started. The optional authenticated read host,
 nonmigrating Dataset facade, browser shell and Contacts/memory/Finance reads are implemented. See [Progress](Progress.md)
 for verification and handoff evidence, and
 [Architecture](Architecture.md), [API Contract](API%20Contract.md), and

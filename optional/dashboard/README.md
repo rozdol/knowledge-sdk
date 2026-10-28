@@ -7,7 +7,10 @@ Activity and Finance reads, independent search sources and a safe record/source
 drawer. Finance requires explicit visible owner selection and opt-in permissions;
 it retains exact decimal tables and native-currency monthly charts. Laboratory history and separate raw analyte series require explicit subject selection
 and Health, Dataset and graph grants, retaining original units, intervals and
-qualitative results. Automation widgets remain unavailable. P1 authentication,
+qualitative results. Agenda exposes sanitized KG schedules/jobs/notifications with opt-in permissions,
+explicit runner timezone and unknown worker health. Home composes independent
+recorded sources; visible-tab polling invalidates changed results without extending
+session idle time. P1 authentication,
 availability and safe owned-job metadata remain the server boundary.
 
 Build from this directory with `gem build knowledge-sdk-dashboard.gemspec`, after

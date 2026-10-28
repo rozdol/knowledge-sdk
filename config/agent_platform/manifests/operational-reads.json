@@ -1,0 +1,797 @@
+[
+  {
+    "manifest_schema_version": "1.0.0",
+    "capability_id": "kg.orchestration.schedules",
+    "name": "orchestration_schedules",
+    "version": "1.0.0",
+    "description": "Typed bounded preexisting KG operational metadata; no job control, execution authority or runtime initialization.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "after": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "maxItems": 1,
+          "minItems": 1
+        },
+        "include_next_due": {
+          "type": "boolean"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "enum": [
+            "ok",
+            "empty",
+            "partial",
+            "unavailable"
+          ],
+          "type": "string"
+        },
+        "data": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9_-]{0,99}$",
+                        "maxLength": 100
+                      },
+                      "description": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 1000
+                      },
+                      "cron": {
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      "enabled": {
+                        "type": "boolean"
+                      },
+                      "source": {
+                        "type": "string",
+                        "const": "kg"
+                      },
+                      "execution_timezone": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 100
+                      },
+                      "last_recorded_run": {
+                        "type": "null"
+                      },
+                      "worker_health": {
+                        "type": "null"
+                      },
+                      "next_due": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "format": "date-time",
+                        "maxLength": 40
+                      },
+                      "next_due_status": {
+                        "type": "string",
+                        "enum": [
+                          "calculated",
+                          "disabled",
+                          "unknown_execution_timezone",
+                          "calculation_bound_reached",
+                          "no_match_within_366_days",
+                          "not_requested"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "description",
+                      "cron",
+                      "enabled",
+                      "source",
+                      "execution_timezone",
+                      "last_recorded_run",
+                      "worker_health",
+                      "next_due",
+                      "next_due_status"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 100
+                },
+                "page": {
+                  "type": "object",
+                  "properties": {
+                    "returned": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 100
+                    },
+                    "after": {
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "anyOf": [
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "maxLength": 1000
+                          },
+                          "maxItems": 1,
+                          "minItems": 1
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "returned",
+                    "after"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "items",
+                "page"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "maxItems": 10
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "record_id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*_[0-9A-HJKMNP-TV-Z]{26}$",
+                "maxLength": 100
+              },
+              "evidence_id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*_[0-9A-HJKMNP-TV-Z]{26}$",
+                "maxLength": 100
+              },
+              "role": {
+                "type": "string",
+                "maxLength": 1000
+              }
+            },
+            "required": [
+              "record_id",
+              "role"
+            ],
+            "additionalProperties": false
+          },
+          "maxItems": 20
+        },
+        "source_version": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      },
+      "required": [
+        "status",
+        "data",
+        "limitations",
+        "evidence",
+        "source_version"
+      ],
+      "additionalProperties": false
+    },
+    "errors": [
+      "InvalidArguments",
+      "PolicyDenied",
+      "CapabilityNotFound",
+      "ExecutionFailed",
+      "Timeout"
+    ],
+    "execution": {
+      "mode": "synchronous",
+      "effects": "read_only",
+      "timeout_ms": 10000,
+      "idempotent": true
+    },
+    "policy": {
+      "permissions": [
+        "orchestration:read"
+      ],
+      "risk": "low",
+      "approval": "none"
+    },
+    "explanation": {
+      "required": true
+    },
+    "transports": [
+      "rest",
+      "mcp",
+      "cli",
+      "hermes"
+    ],
+    "examples": [
+      {
+        "arguments": {}
+      }
+    ],
+    "deprecation": {
+      "status": "active"
+    }
+  },
+  {
+    "manifest_schema_version": "1.0.0",
+    "capability_id": "kg.orchestration.jobs",
+    "name": "orchestration_jobs",
+    "version": "1.0.0",
+    "description": "Typed bounded preexisting KG operational metadata; no job control, execution authority or runtime initialization.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "after": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "maxItems": 2,
+          "minItems": 2
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "queued",
+            "running",
+            "succeeded",
+            "failed",
+            "cancelled"
+          ]
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "enum": [
+            "ok",
+            "empty",
+            "partial",
+            "unavailable"
+          ],
+          "type": "string"
+        },
+        "data": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "pattern": "^workflow-job_[0-9A-HJKMNP-TV-Z]{26}$",
+                        "maxLength": 50
+                      },
+                      "workflow": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9_-]{0,99}$",
+                        "maxLength": 100
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "queued",
+                          "running",
+                          "succeeded",
+                          "failed",
+                          "cancelled"
+                        ]
+                      },
+                      "progress": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 100
+                      },
+                      "created_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "maxLength": 40
+                      },
+                      "updated_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "maxLength": 40
+                      },
+                      "started_at": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "format": "date-time",
+                        "maxLength": 40
+                      },
+                      "completed_at": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "format": "date-time",
+                        "maxLength": 40
+                      },
+                      "outcome": {
+                        "type": "string",
+                        "maxLength": 100
+                      },
+                      "source": {
+                        "type": "string",
+                        "const": "kg"
+                      },
+                      "worker_health": {
+                        "type": "null"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "workflow",
+                      "status",
+                      "progress",
+                      "created_at",
+                      "updated_at",
+                      "started_at",
+                      "completed_at",
+                      "outcome",
+                      "source",
+                      "worker_health"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 100
+                },
+                "page": {
+                  "type": "object",
+                  "properties": {
+                    "returned": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 100
+                    },
+                    "after": {
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "anyOf": [
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "maxLength": 1000
+                          },
+                          "maxItems": 2,
+                          "minItems": 2
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "returned",
+                    "after"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "items",
+                "page"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "maxItems": 10
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "record_id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*_[0-9A-HJKMNP-TV-Z]{26}$",
+                "maxLength": 100
+              },
+              "evidence_id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*_[0-9A-HJKMNP-TV-Z]{26}$",
+                "maxLength": 100
+              },
+              "role": {
+                "type": "string",
+                "maxLength": 1000
+              }
+            },
+            "required": [
+              "record_id",
+              "role"
+            ],
+            "additionalProperties": false
+          },
+          "maxItems": 20
+        },
+        "source_version": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      },
+      "required": [
+        "status",
+        "data",
+        "limitations",
+        "evidence",
+        "source_version"
+      ],
+      "additionalProperties": false
+    },
+    "errors": [
+      "InvalidArguments",
+      "PolicyDenied",
+      "CapabilityNotFound",
+      "ExecutionFailed",
+      "Timeout"
+    ],
+    "execution": {
+      "mode": "synchronous",
+      "effects": "read_only",
+      "timeout_ms": 10000,
+      "idempotent": true
+    },
+    "policy": {
+      "permissions": [
+        "orchestration:read"
+      ],
+      "risk": "low",
+      "approval": "none"
+    },
+    "explanation": {
+      "required": true
+    },
+    "transports": [
+      "rest",
+      "mcp",
+      "cli",
+      "hermes"
+    ],
+    "examples": [
+      {
+        "arguments": {}
+      }
+    ],
+    "deprecation": {
+      "status": "active"
+    }
+  },
+  {
+    "manifest_schema_version": "1.0.0",
+    "capability_id": "kg.notifications.list",
+    "name": "notifications_list",
+    "version": "1.0.0",
+    "description": "Typed bounded preexisting KG operational metadata; no job control, execution authority or runtime initialization.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "after": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "maxItems": 2,
+          "minItems": 2
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "info",
+            "briefing",
+            "opportunity",
+            "relationship",
+            "goal",
+            "proposal",
+            "reminder",
+            "digest",
+            "warning"
+          ]
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "enum": [
+            "ok",
+            "empty",
+            "partial",
+            "unavailable"
+          ],
+          "type": "string"
+        },
+        "data": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "pattern": "^notification_[0-9A-HJKMNP-TV-Z]{26}$",
+                        "maxLength": 50
+                      },
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "info",
+                          "briefing",
+                          "opportunity",
+                          "relationship",
+                          "goal",
+                          "proposal",
+                          "reminder",
+                          "digest",
+                          "warning"
+                        ]
+                      },
+                      "timestamp": {
+                        "type": "string",
+                        "format": "date-time",
+                        "maxLength": 40
+                      },
+                      "label": {
+                        "type": "string",
+                        "maxLength": 100
+                      },
+                      "source": {
+                        "type": "string",
+                        "const": "kg"
+                      },
+                      "executable": {
+                        "type": "boolean",
+                        "const": false
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "kind",
+                      "timestamp",
+                      "label",
+                      "source",
+                      "executable"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 100
+                },
+                "page": {
+                  "type": "object",
+                  "properties": {
+                    "returned": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 100
+                    },
+                    "after": {
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "anyOf": [
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "maxLength": 1000
+                          },
+                          "maxItems": 2,
+                          "minItems": 2
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "returned",
+                    "after"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "items",
+                "page"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "maxItems": 10
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "record_id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*_[0-9A-HJKMNP-TV-Z]{26}$",
+                "maxLength": 100
+              },
+              "evidence_id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*_[0-9A-HJKMNP-TV-Z]{26}$",
+                "maxLength": 100
+              },
+              "role": {
+                "type": "string",
+                "maxLength": 1000
+              }
+            },
+            "required": [
+              "record_id",
+              "role"
+            ],
+            "additionalProperties": false
+          },
+          "maxItems": 20
+        },
+        "source_version": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      },
+      "required": [
+        "status",
+        "data",
+        "limitations",
+        "evidence",
+        "source_version"
+      ],
+      "additionalProperties": false
+    },
+    "errors": [
+      "InvalidArguments",
+      "PolicyDenied",
+      "CapabilityNotFound",
+      "ExecutionFailed",
+      "Timeout"
+    ],
+    "execution": {
+      "mode": "synchronous",
+      "effects": "read_only",
+      "timeout_ms": 10000,
+      "idempotent": true
+    },
+    "policy": {
+      "permissions": [
+        "notification:read"
+      ],
+      "risk": "low",
+      "approval": "none"
+    },
+    "explanation": {
+      "required": true
+    },
+    "transports": [
+      "rest",
+      "mcp",
+      "cli",
+      "hermes"
+    ],
+    "examples": [
+      {
+        "arguments": {}
+      }
+    ],
+    "deprecation": {
+      "status": "active"
+    }
+  }
+]
