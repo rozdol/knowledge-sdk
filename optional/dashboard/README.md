@@ -38,6 +38,15 @@ commands are documented in `docs/Dashboard/Verification.md` in the matching core
 See Progress for measured evidence and open release gates; smoke checks alone do
 not certify the release-scale or latest-stable Ruby matrix.
 
+### Experimental indexed Contacts and Captures
+
+After an operator publishes a generation with the same SDK configuration and Vault,
+add `"graph_reads": "indexed"` to the external owner-only Dashboard settings JSON
+and restart the host. This setting is independent of the SDK graph_reads YAML map.
+Missing, stale, oversized or damaged inputs yield unavailable. Run maintenance separately.
+Remove this key or set it to `"direct"` and restart to restore the previous behavior.
+Never share the index directory between operators. See [ADR-001](../../docs/Dashboard/ADR-001-Indexed-Reads.md).
+
 ## Interface language
 
 The dashboard uses Russian for browsers with Russian as their primary language

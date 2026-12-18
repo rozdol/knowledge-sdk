@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Knowledge SDK configuration v1 graph_reads section",
+  "type": "object",
+  "propertyNames": {"pattern": "^/"},
+  "additionalProperties": {
+    "type": "object",
+    "required": ["dataset_db"],
+    "additionalProperties": false,
+    "properties": {
+      "dataset_db": {"type": "string", "pattern": "^/"},
+      "sync": {"enum": ["off", "after_commit"], "default": "off"},
+      "capture": {"$ref": "#/$defs/mode"},
+      "typed_capture": {"$ref": "#/$defs/mode"},
+      "identity": {"$ref": "#/$defs/mode"},
+      "entity": {"$ref": "#/$defs/mode"},
+      "neighbors": {"$ref": "#/$defs/mode"},
+      "relations": {"$ref": "#/$defs/mode"}
+    }
+  },
+  "$defs": {"mode": {"enum": ["legacy", "shadow", "indexed"], "default": "legacy"}}
+}

@@ -8,3 +8,5 @@ optional/dashboard/node_modules/
 output/playwright/
 .playwright-cli/
 kg_pavel_cmd.txt
+
+graph-index-v1/

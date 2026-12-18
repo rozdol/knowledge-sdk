@@ -17,13 +17,41 @@ module AgentPlatform
       end
     end
 
+    # Keep allowed Markdown intact. Replace denied references with a token
+    # boundary so removing a link cannot join words or introduce new terms.
+    def project_conversation(item)
+      data = item.public_h(include_id: true)
+      data.each do |field, value|
+        case field
+        when "related_entities", "related_contacts", "related_projects", "promoted_to"
+          data[field] = value.select do |reference|
+            id = raw_snapshot.resolve_link(reference) || (reference.match?(IDS) && reference)
+            id && snapshot.record(id)
+          end
+        when "capture_id", "evidence", "content_hash"
+          next
+        else
+          data[field] = value.is_a?(Array) ? value.map { |text| conversation_text(text) } : conversation_text(value)
+        end
+      end
+      KnowledgeCapture::ConversationProjection.new(capture: item, data: data, body: data.fetch("body"))
+    end
+
     private
+
+    def conversation_text(value)
+      return value unless value.is_a?(String)
+      value.gsub(WIKI) do |link|
+        id = raw_snapshot.resolve_link("[[#{Regexp.last_match(1)}]]")
+        id && snapshot.record(id) ? link : " "
+      end.gsub(/[a-z][a-z0-9-]*_[0-9A-HJKMNP-TV-Z]{26}/) { |id| snapshot.record(id) ? id : " " }
+    end
 
     def visible_captures
       return @visible_captures if @visible_captures
-      captures = @services.capture_store(@context).all
+      captures = @indexed ? @indexed.captures : @services.capture_store(@context).all
       source = snapshot
-      @visible_captures = @services.visible_snapshot(@context, source, tag: "captures") do
+      @visible_captures = project_visible(source, tag: "captures") do
         captures.select do |item|
           item.status != "deleted" && (item.sensitivity != "restricted" || @agent.permits?("capture:restricted"))
         end.map do |item|
@@ -76,7 +104,23 @@ module AgentPlatform
 
     def captures
       from, to = instant_window(default: false)
-      matches = @services.capture_search(@context).typed_matches(captures: visible_captures,
+      search = @services.capture_search(@context)
+      return capture_page(search, visible_captures, from, to) if @indexed
+      KnowledgeSDK::IndexReads.run(@services.vault_root, :typed_capture) do |reader|
+        records = visible_captures
+        if reader
+          terms = search.tokenize(@args["query"]).uniq
+          unless terms.empty?
+            ids = reader.capture_ids(terms, restricted: @agent.permits?("capture:restricted"))
+            records = records.select { |item| ids.include?(item.id) || item.changed_search_fields? }
+          end
+        end
+        capture_page(search, records, from, to)
+      end
+    end
+
+    def capture_page(search, records, from, to)
+      matches = search.typed_matches(captures: records,
         query: @args["query"], kind: @args["kind"], status: @args["status"], from: from, to: to)
       items = matches.map { |item, score| capture_item(item).merge("relevance" => score) }
       keys = matches.map { |item, score| [-score, -item.captured_at.to_f, item.id] }
@@ -127,7 +171,7 @@ module AgentPlatform
       timeline = KnowledgeActivity::Timeline.new(vault_root: @services.vault_root,
         clock: @services.clock, cache: false, dataset_reader: source,
         graph_snapshot: raw_snapshot, capture_store: @services.capture_store(@context),
-        proposal_store: KnowledgeExtraction::ProposalReader.new(vault_root: @services.vault_root))
+        runtime: activity_runtime)
       projected = timeline.all
       warnings.concat(timeline.source_warnings) if dataset_source_allowed
       warnings << "dataset_row_history_not_projected" if dataset_source_allowed

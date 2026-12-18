@@ -407,3 +407,19 @@ watches <=12 current contexts, <=2 requests at once, with a 12s cycle budget and
 the accepted 30/60/120/300s cadence/backoff. Changes clear previous private results
 and require reload; there is no report cache. See
 [Read-only operational inventory](../Event-Driven%20Orchestration/Read%20Inventory.md).
+
+## P2.3 amendment for independent graph generations
+
+[ADR-001 v1](ADR-001-Indexed-Reads.md) applies only to the six Contacts and Captures
+capabilities when explicitly configured. The preceding 50,000-file and 32 MiB bounds
+continue to apply to direct reads. The Dashboard still owns no derived disk cache.
+An indexed request verifies the SDK generation before the first projection and
+checks the entire input inventory and publication pointer after each Gateway pass.
+Overlapping calls to the same host may share only an in-progress observation of
+canonical inputs for the same operation, entity and depth. Completed observations
+are removed. The second pass in one transport scope reuses the input under the
+existing agent, grants, roles, attributes and manifest binding. Each distinct invocation
+applies visibility, reference redaction, ordering and version construction anew.
+
+The RC2 amendment to ADR-001 permits host-local immutable parser inputs after
+fresh verification and exact page reuse only inside one transport scope.

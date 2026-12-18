@@ -548,3 +548,14 @@ P7 verifies every route mapping, object denial, limit, cursor/session isolation,
 hostile content, Dataset nonmutation, privacy-safe aggregates and declared failure
 state against synthetic sources. No first-release feature is considered complete
 just because its capability ID appears in discovery.
+
+## ADR-001 v1 exception for indexed graph reads
+
+External Dashboard settings v1 accept an optional graph_reads string equal to direct
+(default) or indexed. It is not a request argument. Only kg.contacts.list/get/top/relations
+and kg.captures.list/get have an indexed deadline of 30 seconds, including the HTTP
+consistency loop. The browser allows a two-second transport margin. Home retains
+its separate widget deadline. Existing cursor, permissions, source versions and
+typed response schemas are unchanged. Indexed proof failure yields unavailable
+with null data and not_available. A recovery fence still denies access.
+[Resource budgets](ADR-001-Indexed-Reads.md) are independent of direct reads.

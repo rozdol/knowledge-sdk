@@ -25,12 +25,14 @@ module KnowledgeActivity
     attr_reader :source_warnings
 
     def initialize(vault_root:, clock: nil, event_store: nil, proposal_store: nil, event_bus: nil, cache: nil,
-                   dataset_reader: nil, graph_snapshot: nil, capture_store: nil)
+                   dataset_reader: nil, graph_snapshot: nil, capture_store: nil, runtime: nil)
       @vault_root = File.expand_path(vault_root.to_s)
       @clock = clock || -> { Time.now }
-      @audit_log = KnowledgeGraph::AuditLog.new(vault_root: @vault_root)
-      @event_store = event_store || KnowledgeOrchestration::EventStore.new(vault_root: @vault_root)
-      @proposal_store = proposal_store || KnowledgeExtraction::ProposalStore.new(vault_root: @vault_root)
+      runtime = KnowledgeSDK::Runtime.reader(@vault_root, runtime)
+      @audit_log = KnowledgeGraph::AuditLog.new(vault_root: @vault_root, runtime: runtime)
+      @event_store = event_store || runtime
+      @proposal_store = proposal_store || KnowledgeExtraction::ProposalReader.new(vault_root: @vault_root, runtime: runtime)
+      cache = false if KnowledgeSDK::Runtime.comparison?(runtime)
       @event_bus = event_bus
       @cache = cache == false ? nil : (cache || KnowledgeOrchestration::KnowledgeCache.new(vault_root: @vault_root, clock: @clock))
       @dataset_reader = dataset_reader
@@ -174,10 +176,11 @@ module KnowledgeActivity
     private
 
     def successful_audits
-      selected = @audit_log.events.select do |audit|
+      return @successful_audits if defined?(@successful_audits)
+      selected = @audit_log.each_event.select do |audit|
         audit["result"] == "success" && audit["replayed"] != true && !audit.fetch("changed_paths", []).empty?
       end
-      @successful_audits ||= selected.each_with_index
+      @successful_audits = selected.each_with_index
         .sort_by { |(audit, index)| [parse_time(audit.fetch("timestamp")), index] }
         .map(&:first).freeze
     end

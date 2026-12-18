@@ -21,7 +21,7 @@ module AgentPlatform
     end
 
     def with_read_scope(&block)
-      @services.with_read_scope(&block)
+      KnowledgeSDK::StorageGate.read(@services.vault_root) { @services.with_read_scope(&block) }
     end
 
     def clear_read_sources
@@ -123,7 +123,7 @@ module AgentPlatform
       )
       result = nil
       ::Timeout.timeout(manifest.timeout_ms.to_f / 1_000.0) do
-        result = handler.call(request.arguments, context)
+        result = KnowledgeSDK::StorageGate.read(@services.vault_root) { handler.call(request.arguments, context) }
       end
       result = HandlerResult.new(payload: result) if result.is_a?(Hash)
       raise ExecutionFailed, "capability handler returned an invalid result" unless result.is_a?(HandlerResult)

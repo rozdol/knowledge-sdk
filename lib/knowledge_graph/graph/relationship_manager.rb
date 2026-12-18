@@ -30,17 +30,18 @@ module KnowledgeGraph
     end
 
     def remove(intent, context)
-      record = repository.find(intent.relationship_id)
+      record = context.transaction.guard_repository(repository).find(intent.relationship_id)
       ensure_relationship!(record)
       replayed = retract(record, context)
       relationship_result(intent, [record.id], record.relative_path, replayed: replayed)
     end
 
     def replace(intent, context)
-      old_record = repository.find(intent.relationship_id)
+      snapshot = context.transaction.guard_repository(repository)
+      old_record = snapshot.find(intent.relationship_id)
       ensure_relationship!(old_record)
       old_replayed = retract(old_record, context)
-      created = create_relationship(intent, context, ignore_ids: [old_record.id])
+      created = create_relationship(intent, context, snapshot: snapshot, ignore_ids: [old_record.id])
       relationship_result(
         intent,
         [old_record.id, created.fetch(:id)].uniq,
@@ -51,14 +52,15 @@ module KnowledgeGraph
 
     private
 
-    def create_relationship(intent, context, ignore_ids: [])
+    def create_relationship(intent, context, snapshot: nil, ignore_ids: [])
+      snapshot ||= context.transaction.guard_repository(repository)
       definition = @relationship_registry.fetch(intent.predicate)
-      source = repository.resolve(intent.source)
-      target = repository.resolve(intent.target)
+      source = snapshot.resolve(intent.source)
+      target = snapshot.resolve(intent.target)
       source, target = canonical_endpoints(source, target, definition)
       validate_endpoint_types!(source, target, definition)
       attributes = normalize_attributes(intent.attributes, definition)
-      existing = find_existing(source.id, target.id, definition.predicate, ignore_ids)
+      existing = find_existing(snapshot, source.id, target.id, definition.predicate, ignore_ids)
       if existing
         supplied = attributes.all? { |key, value| existing.data[key] == value }
         unless supplied
@@ -95,7 +97,7 @@ module KnowledgeGraph
         "sensitivity" => attributes.fetch("sensitivity", conservative_sensitivity(source, target)),
         "data_origin" => attributes.fetch("data_origin", "inferred")
       )
-      resolve_recipient!(data, definition)
+      resolve_recipient!(snapshot, data, definition)
       missing = definition.required_fields.reject { |field| data.key?(field) }
       unless missing.empty?
         raise RelationshipConflict, "#{definition.predicate} requires: #{missing.join(', ')}"
@@ -142,8 +144,8 @@ module KnowledgeGraph
       end
     end
 
-    def find_existing(subject_id, object_id, predicate, ignore_ids)
-      repository.each_record.find do |record|
+    def find_existing(snapshot, subject_id, object_id, predicate, ignore_ids)
+      snapshot.each_record.find do |record|
         record.type == "relationship" && !ignore_ids.include?(record.id) &&
           record.data["relationship_status"] == "asserted" &&
           record.data["subject_id"] == subject_id && record.data["object_id"] == object_id &&
@@ -151,13 +153,13 @@ module KnowledgeGraph
       end
     end
 
-    def resolve_recipient!(data, definition)
+    def resolve_recipient!(snapshot, data, definition)
       return unless definition.predicate == "recommended"
 
       recipient_reference = data.delete("recipient_id") || data.delete("recipient")
       return unless recipient_reference
 
-      recipient = repository.resolve(recipient_reference)
+      recipient = snapshot.resolve(recipient_reference)
       data["recipient"] = recipient.link
       data["recipient_id"] = recipient.id
     end

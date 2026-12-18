@@ -8,7 +8,7 @@ module AgentPlatform
   def build(vault_root:, run_id: nil, actor_id: nil, manifest_paths: DEFAULT_MANIFEST_PATH,
             environment: "production", feature_flags: {}, clock: nil, threaded_jobs: true,
             telemetry: nil, event_bus: nil, notification_store: nil,
-            dataset_engine_factory: nil, read_only_services: false, jobs: nil, operational_reader_factory: nil, read_source_cache: false)
+            dataset_engine_factory: nil, read_only_services: false, jobs: nil, operational_reader_factory: nil, read_source_cache: false, indexed_config: nil)
     clock ||= -> { Time.now }
     id_generator = KnowledgeGraph::IdGenerator.new(clock: clock)
     resolved_run_id = run_id || id_generator.generate("run")
@@ -16,9 +16,20 @@ module AgentPlatform
       vault_root: vault_root, run_id: resolved_run_id, actor_id: actor_id, clock: clock,
       event_bus: event_bus, notification_store: notification_store,
       dataset_engine_factory: dataset_engine_factory, read_only: read_only_services,
-      operational_reader_factory: operational_reader_factory, read_source_cache: read_source_cache
+      operational_reader_factory: operational_reader_factory, read_source_cache: read_source_cache, indexed_config: indexed_config
     )
-    registry = CapabilityRegistry.new(ManifestLoader.new.load(manifest_paths))
+    manifests = ManifestLoader.new.load(manifest_paths)
+    if indexed_config
+      manifests = manifests.map do |manifest|
+        next manifest unless %w[kg.contacts.list kg.contacts.top kg.contacts.get kg.contacts.relations
+                                kg.captures.list kg.captures.get].include?(manifest.capability_id)
+        next manifest unless manifest.data.dig("execution", "effects") == "read_only"
+        data = Value.mutable(manifest.data)
+        data.fetch("execution")["timeout_ms"] = 30_000
+        CapabilityManifest.new(data)
+      end
+    end
+    registry = CapabilityRegistry.new(manifests)
     handlers = DefaultHandlers.build(services)
     approval_checker = lambda do |proposal_id|
       store = services.proposal_store

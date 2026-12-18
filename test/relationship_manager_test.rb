@@ -22,6 +22,72 @@ class RelationshipManagerTest < Minitest::Test
     end
   end
 
+  def test_crash_in_relationship_replacement_and_recovery
+    skip "requires fork" unless Process.respond_to?(:fork)
+    with_relationship_vault do |root, engine|
+      added = engine.execute(KnowledgeGraph::AddRelationship.new(source: PERSON_A, predicate: "knows", target: PERSON_B))
+      intent = KnowledgeGraph::ReplaceRelationship.new(
+        relationship_id: added.entity_ids.first, source: PERSON_A, predicate: "friend_of", target: PERSON_B
+      )
+      Dir.mktmpdir do |dir|
+        journal = KnowledgeSDK::FileJournal.new(directory: dir, key: "r" * 32)
+        pid = fork do
+          factory = lambda do |path|
+            tx = journal.call(path)
+            tx.instance_variable_set(:@after_apply, ->(_, n) { Process.kill("KILL", Process.pid) if n == 2 })
+            tx
+          end
+          KnowledgeGraph::Engine.new(vault_root: root, transaction_factory: factory).execute(intent)
+          exit! 1
+        end
+        assert_equal Signal.list.fetch("KILL"), Process.wait2(pid).last.termsig
+        assert_raises(KnowledgeSDK::StorageGate::Unavailable) { KnowledgeGraph::GraphReader.new(vault_root: root).find(PERSON_A) }
+        graph = KnowledgeGraph::Engine.new(vault_root: root, transaction_factory: journal)
+        original = graph.execute(intent)
+        refute original.replayed
+        assert graph.execute(intent).replayed
+        assert_equal "retracted", read_record(root, added.value[:relative_path]).frontmatter["relationship_status"]
+        assert_equal "asserted", read_record(root, original.value[:relative_path]).frontmatter["relationship_status"]
+        assert_empty Dir.children(dir)
+      end
+    end
+  end
+
+  def test_single_repository_per_relationship_intent
+    with_relationship_vault do |_root, engine|
+      snapshots = []
+      trace = TracePoint.new(:return) do |event|
+        if event.defined_class == KnowledgeGraph::RelationshipManager && event.method_id == :repository
+          snapshots << event.return_value
+        end
+      end
+      trace.enable do
+        added = engine.execute(KnowledgeGraph::AddRelationship.new(source: PERSON_A, predicate: "knows", target: PERSON_B))
+        engine.execute(KnowledgeGraph::ReplaceRelationship.new(
+          relationship_id: added.entity_ids.first, source: PERSON_A, predicate: "friend_of", target: PERSON_B
+        ))
+      end
+      assert_equal 2, snapshots.size
+      refute_same snapshots.first, snapshots.last
+      assert_equal PERSON_A, snapshots.first.find_by_path("People/Ada.md").id
+      assert_nil snapshots.first.find_by_path("missing.md")
+    end
+  end
+
+  def test_concurrent_inverse_insert_cannot_create_a_second_symmetric_edge
+    with_relationship_vault do |root, engine|
+      other = KnowledgeGraph::Engine.new(vault_root: root, run_id: RUN_ID)
+      engine.on(:before_commit) do |_context|
+        other.execute(KnowledgeGraph::AddRelationship.new(source: PERSON_B, predicate: "knows", target: PERSON_A))
+      end
+      error = assert_raises(KnowledgeGraph::TransactionError) do
+        engine.execute(KnowledgeGraph::AddRelationship.new(source: PERSON_A, predicate: "knows", target: PERSON_B))
+      end
+      assert_includes error.message, "concurrent modification"
+      assert_equal 1, Dir.glob(File.join(root, "Relationships/knows/*.md")).size
+    end
+  end
+
   def test_add_normalizes_symmetric_endpoints_and_is_idempotent
     with_relationship_vault do |root, engine|
       intent = KnowledgeGraph::AddRelationship.new(source: PERSON_B, predicate: "knows", target: PERSON_A)

@@ -53,7 +53,7 @@ module KnowledgeGraph
     end
 
     def update(intent, context)
-      record = repository.resolve(intent.entity_id)
+      record = repository(context).resolve(intent.entity_id)
       changes = stringify(intent.changes)
       reject_fields!(changes.keys, IMMUTABLE_FIELDS)
       raise InvalidIntent, "use RenameEntity to change name" if changes.key?("name")
@@ -65,7 +65,7 @@ module KnowledgeGraph
     end
 
     def rename(intent, context)
-      record = repository.resolve(intent.entity_id)
+      record = repository(context).resolve(intent.entity_id)
       schema = @registry.fetch(record.type)
       raise InvalidIntent, "#{record.type} records do not have names" unless schema.name_required?
 
@@ -91,7 +91,7 @@ module KnowledgeGraph
     end
 
     def attach_evidence(intent, context)
-      record = repository.resolve(intent.entity_id)
+      record = repository(context).resolve(intent.entity_id)
       data = record.data.dup
       data["source_links"] = (Array(data["source_links"]) + intent.source_links).uniq unless intent.source_links.empty?
       data["source_urls"] = (Array(data["source_urls"]) + intent.source_urls).uniq unless intent.source_urls.empty?
@@ -101,7 +101,7 @@ module KnowledgeGraph
     end
 
     def import_transcript(intent, context)
-      record = repository.resolve(intent.interaction_id)
+      record = repository(context).resolve(intent.interaction_id)
       raise InvalidIntent, "transcripts can only be attached to interactions" unless record.type == "interaction"
 
       body = replace_managed_section(record.body, "transcript", intent.transcript)
@@ -112,7 +112,7 @@ module KnowledgeGraph
     end
 
     def complete_follow_up(intent, context)
-      record = repository.resolve(intent.follow_up_id)
+      record = repository(context).resolve(intent.follow_up_id)
       raise InvalidIntent, "CompleteFollowUp requires a follow-up" unless record.type == "follow-up"
 
       data = record.data.merge(
@@ -144,8 +144,8 @@ module KnowledgeGraph
 
     private
 
-    def repository
-      Repository.new(vault_root: @vault_root, registry: @registry)
+    def repository(context)
+      context.transaction.graph_repository(@registry)
     end
 
     def stringify(hash)
@@ -177,7 +177,7 @@ module KnowledgeGraph
     end
 
     def change_status(intent, context, status)
-      record = repository.resolve(intent.entity_id)
+      record = repository(context).resolve(intent.entity_id)
       return result(intent, [record.id], relative_path: record.relative_path, replayed: true) if record.data["record_status"] == status
 
       data = record.data.merge("record_status" => status)
@@ -263,7 +263,7 @@ module KnowledgeGraph
     def rewrite_backlinks(context, source, destination)
       old_target = source.sub(/\.md\z/, "")
       new_target = destination.sub(/\.md\z/, "")
-      repository.markdown_paths.each do |relative|
+      repository(context).markdown_paths.each do |relative|
         next if relative == source
 
         content = context.transaction.read(relative)

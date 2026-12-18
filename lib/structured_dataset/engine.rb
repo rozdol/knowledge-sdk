@@ -10,6 +10,22 @@ module StructuredDataset
     def initialize(vault_root:, graph_snapshot: nil)
       @vault_root = Pathname.new(vault_root).expand_path
       @graph_snapshot = graph_snapshot
+      @snapshot_key = :"dataset_registry_#{object_id}"
+    end
+
+    def with_snapshot(transaction = nil)
+      return yield if @graph_snapshot || Thread.current[@snapshot_key]
+
+      registry = KnowledgeGraph::SchemaRegistry.new(vault_root: @vault_root)
+      snapshot = transaction ? transaction.graph_repository(registry) :
+        KnowledgeGraph::Repository.new(vault_root: @vault_root, registry: registry)
+      snapshot.verify_unchanged! if transaction
+      begin
+        Thread.current[@snapshot_key] = snapshot
+        yield
+      ensure
+        Thread.current[@snapshot_key] = nil
+      end
     end
 
     def all
@@ -48,7 +64,7 @@ module StructuredDataset
     private
 
     def repository
-      KnowledgeGraph::Repository.new(
+      Thread.current[@snapshot_key] || KnowledgeGraph::Repository.new(
         vault_root: @vault_root,
         registry: KnowledgeGraph::SchemaRegistry.new(vault_root: @vault_root)
       )
@@ -59,10 +75,10 @@ module StructuredDataset
     include ReadOperations
     private :schema_history
 
-    attr_reader :database
+    attr_reader :database, :insert_log
 
     def initialize(vault_root:, run_id: nil, actor_id: nil, event_bus: nil, clock: nil,
-                   database_path: nil, graph_engine: nil)
+                   database_path: nil, graph_engine: nil, insert_commit_key: nil)
       @vault_root = Pathname.new(vault_root).expand_path
       @clock = clock || -> { Time.now }
       @id_generator = KnowledgeGraph::IdGenerator.new(clock: @clock)
@@ -71,7 +87,14 @@ module StructuredDataset
       @event_bus = event_bus
       @registry = Registry.new(vault_root: @vault_root)
       @database = Database.new(vault_root: @vault_root, path: database_path, clock: @clock)
-      @database.migrate!
+      @insert_log = nil
+      if insert_commit_key
+        @insert_log = KnowledgeSDK::DatasetInsertLog.new(database: @database, vault_root: @vault_root, key: insert_commit_key)
+        @database.verify_insert_log!(@insert_log)
+      else
+        @database.migrate!
+      end
+      @custom_graph = !!graph_engine
       @graph_engine = graph_engine
       unless @graph_engine
         @graph_engine = KnowledgeGraph::Engine.new(
@@ -79,6 +102,14 @@ module StructuredDataset
         )
         @graph_engine = KnowledgeOrchestration::EngineEventBridge.new(event_bus: @event_bus).attach(@graph_engine) if @event_bus
       end
+    end
+
+    def with_registration_snapshot(transaction, &block)
+      @registry.with_snapshot(transaction, &block)
+    end
+
+    def operation_ready?
+      @insert_log && !@event_bus && !@custom_graph
     end
 
     def create(reference, schema: nil, name: nil, purpose: nil, owner_id: nil,
@@ -107,6 +138,7 @@ module StructuredDataset
       attributes[:dataset_template] = template_id.to_s unless template_id.to_s.empty?
       attributes[:dataset_template_version] = template_version.to_s unless template_version.to_s.empty?
       attributes[:dataset_template_digest] = template_digest.to_s unless template_digest.to_s.empty?
+      committed = false
       graph_result = nil
       activity_id = nil
       database.with_connection do |connection|
@@ -114,11 +146,15 @@ module StructuredDataset
           database.create_dataset(
             connection, dataset_id: generated_dataset_id, table_name: definition.slug, definition: definition
           )
-          graph_result = @graph_engine.execute(
-            KnowledgeGraph::CreateEntity.new(
-              entity_type: "dataset", attributes: attributes, intent_id: audit["intent_id"]
-            )
+          intent = KnowledgeGraph::CreateEntity.new(
+            entity_type: "dataset", attributes: attributes, intent_id: audit["intent_id"]
           )
+          if database.active_operation
+            unit = database.active_operation
+            graph_result, unit[:registration] = @graph_engine.stage_registration(intent, unit.fetch(:transaction))
+          else
+            graph_result = @graph_engine.execute(intent)
+          end
           activity_id = database.record_activity(
             connection, dataset_id: generated_dataset_id, action: "create", row_id: nil,
             actor_id: audit.fetch("created_by"), source: audit.fetch("source"),
@@ -126,17 +162,31 @@ module StructuredDataset
             approval_id: audit["approval_id"], run_id: @run_id
           )
         end
+        committed = true
       end
       publish_change("create", generated_dataset_id, nil, provenance: audit)
-      describe(generated_dataset_id).merge(
+      description = if database.active_operation
+                      staged = Registry::SnapshotRegistration.new(
+                        generated_dataset_id, attributes.transform_keys(&:to_s), graph_result.value.fetch(:relative_path)
+                      )
+                      public_registry(staged).merge("schema_version" => 1, "columns" => definition.columns.map(&:to_h),
+                        "audit_columns" => Definition::RESERVED_COLUMNS, "schema_history" => schema_history(generated_dataset_id))
+                    else
+                      describe(generated_dataset_id)
+                    end
+      description.merge(
         "graph_audit_id" => graph_result.audit_id, "dataset_activity_id" => activity_id
       )
     rescue StandardError => error
-      compensate_graph_create(graph_result, generated_dataset_id) if graph_result
+      compensate_graph_create(graph_result, generated_dataset_id) if graph_result && !committed && !database.active_operation
       raise error
     end
 
-    def insert(reference, values, provenance = {})
+    def journaled_insert_supported?(reference)
+      @insert_log && !@event_bus && !(respond_to?(:finance_dataset?, true) && finance_dataset?(reference))
+    end
+
+    def insert(reference, values, provenance = {}, &prepare_receipt)
       record, storage, definition = resolve(reference)
       row = validate_dataset_row!(
         definition, definition.coerce_row(normalize_compatibility_values(definition, values))
@@ -146,15 +196,18 @@ module StructuredDataset
       now = timestamp
       activity_id = nil
       existing = nil
+      decision = @insert_log&.operation(record.id, storage.fetch("table_name"), row, audit)
       database.with_connection do |connection|
-        database.transaction(connection) do
+        database.transaction(connection, decision: decision) do
           if audit["intent_id"]
             existing = connection.get_first_row(
               "SELECT * FROM #{database.quote_identifier(storage.fetch('table_name'))} WHERE intent_id = ?",
               [audit.fetch("intent_id")]
             )
           end
-          unless existing
+          if existing
+            activity_id = decision.replay(connection, existing.fetch("row_id")) if decision
+          else
             insert_row(connection, storage.fetch("table_name"), row_id, row, audit, now)
             activity_id = database.record_activity(
               connection, dataset_id: record.id, action: "insert", row_id: row_id,
@@ -162,12 +215,16 @@ module StructuredDataset
               observation_id: audit["observation_id"], proposal_id: audit["proposal_id"],
               approval_id: audit["approval_id"], run_id: @run_id
             )
+            decision.record(connection, row_id, activity_id) if decision
+          end
+          if decision && prepare_receipt
+            prepare_receipt.call(decision.proof, existing ? existing.fetch("row_id") : row_id, activity_id, !!existing)
           end
         end
       end
       if existing
         prior = definition.decode_row(existing)
-        activity_id = activity_records.reverse.find do |item|
+        activity_id ||= activity_records.reverse.find do |item|
           item["dataset_id"] == record.id && item["row_id"] == prior["row_id"] && item["action"] == "insert"
         end&.fetch("activity_id", nil)
         return prior.merge("dataset_activity_id" => activity_id, "replayed" => true)
@@ -648,13 +705,18 @@ module StructuredDataset
     end
 
     def publish_change(action, dataset_id, row_id, provenance: {}, row_count: nil)
-      return unless @event_bus
+      return unless @event_bus || database.active_operation
 
       payload = {
         "dataset_id" => dataset_id, "action" => action, "row_id" => row_id,
         "row_count" => row_count, "observation_id" => provenance["observation_id"],
         "proposal_id" => provenance["proposal_id"], "approval_id" => provenance["approval_id"]
       }.reject { |_key, value| value.nil? }
+      if database.active_operation
+        raise ConsistencyError, "multiple Dataset changes in one operation" if database.active_operation[:change]
+        database.active_operation[:change] = payload
+        return
+      end
       @event_bus.publish(
         type: "DatasetChanged", source: "structured-dataset-engine", payload: payload,
         correlation_id: @run_id

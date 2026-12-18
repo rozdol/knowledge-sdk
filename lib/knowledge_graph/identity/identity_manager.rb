@@ -26,7 +26,7 @@ module KnowledgeGraph
     end
 
     def merge(intent, context)
-      repo = repository
+      repo = repository(context)
       primary = repo.resolve(intent.primary_id)
       secondary = repo.find(intent.secondary_id)
       if secondary.data["record_status"] == "merged"
@@ -40,7 +40,7 @@ module KnowledgeGraph
       require_approval!(primary.type, intent.human_approved, "merge")
 
       transformed = transform_records(repo, primary, secondary)
-      deduplicate_relationships!(transformed)
+      deduplicate_relationships!(repo, transformed)
       transformed.each_value do |entry|
         context.transaction.write(
           entry.fetch(:record).relative_path,
@@ -52,7 +52,7 @@ module KnowledgeGraph
     end
 
     def split(intent, context)
-      record = repository.find(intent.entity_id)
+      record = repository(context).find(intent.entity_id)
       require_approval!(record.type, intent.human_approved, "split") if approval_gated?(record.type)
       if record.data["record_status"] == "merged"
         data = record.data.merge(stringify(intent.attributes))
@@ -88,8 +88,8 @@ module KnowledgeGraph
 
     private
 
-    def repository
-      Repository.new(vault_root: @vault_root, registry: @schema_registry)
+    def repository(context)
+      context.transaction.graph_repository(@schema_registry)
     end
 
     def transform_records(repo, primary, secondary)
@@ -192,8 +192,8 @@ module KnowledgeGraph
       end
     end
 
-    def deduplicate_relationships!(transformed)
-      entries = repository_records_with_transforms(transformed).select do |entry|
+    def deduplicate_relationships!(repo, transformed)
+      entries = repository_records_with_transforms(repo, transformed).select do |entry|
         entry.fetch(:record).type == "relationship" && entry.fetch(:data)["relationship_status"] == "asserted"
       end
       grouped = entries.group_by { |entry| relationship_signature(entry.fetch(:data)) }
@@ -211,8 +211,8 @@ module KnowledgeGraph
       end
     end
 
-    def repository_records_with_transforms(transformed)
-      repository.each_record.map do |record|
+    def repository_records_with_transforms(repo, transformed)
+      repo.each_record.map do |record|
         transformed[record.id] || { record: record, data: record.data, body: record.body }
       end
     end

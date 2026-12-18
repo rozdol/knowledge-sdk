@@ -1,0 +1,36 @@
+ru	name	Ирина Зорина	Ирина Зорина архитектура	Ирина Калинина архитектура
+ru	name	Павел Юдин	Павел Юдин инженер	Роман Юдин инженер
+ru	name	Маяк Севера	Маяк Севера отель	Маяк Востока отель
+en	name	Nora Fisher	Nora Fisher architect	Nora Wright architect
+en	name	Dan Lee	Dan Lee programmer	Dan Reed programmer
+en	name	Silver Birch	Silver Birch studio	Silver Pine studio
+el	name	Άννα Νικολάου	Άννα Νικολάου σχεδιάστρια	Άννα Κωνσταντίνου σχεδιάστρια
+el	name	Πέτρος Ανδρέου	Πέτρος Ανδρέου γιατρός	Πέτρος Γεωργίου γιατρός
+el	name	Γαλάζιο Κύμα	Γαλάζιο Κύμα ξενοδοχείο	Γαλάζιο Φεγγάρι ξενοδοχείο
+ru	typo	Лимасол	Лимассол	Ларнака
+ru	typo	фотографя	фотография природы	биография учёного
+ru	typo	телескп	телескоп	микроскоп
+en	typo	greenhuse	greenhouse	garden house
+en	typo	snowbord	snowboard	snowstorm
+en	typo	pianst	pianist	violinist
+el	typo	ποδήλτο	ποδήλατο	ποδηλάτης
+el	typo	βιβλιοθήη	δημόσια βιβλιοθήκη	βιβλιοπωλείο
+el	typo	πανεπιστήμο	πανεπιστήμιο	σχολείο
+ru	para	починить машину	ремонт авто	купить автомобиль
+ru	para	снять квартиру	аренда жилья	покупка квартиры
+ru	para	найти врача	приём доктора	приём гостей
+en	para	puppy	dog training	cat food
+en	para	employment interview	job hiring	software vacancy
+en	para	cheap accommodation	budget hotel	expensive hotel
+el	para	μικρό σκυλί	κουτάβι	γατάκι
+el	para	οικονομικό κατάλυμα	φθηνό ξενοδοχείο	πολυτελές ξενοδοχείο
+el	para	αγορά κατοικίας	πώληση διαμερίσματος	ενοικίαση γραφείου
+ru	cross	билеты на самолет	flight tickets	train tickets
+ru	cross	восстановить бэкап	backup recovery	backup schedule
+ru	cross	зимние каникулы	χειμερινές διακοπές	καλοκαιρινές διακοπές
+en	cross	guitar music	музыка на гитаре	урок вокала
+en	cross	cooking recipe	рецепт ужина	заказ ужина
+en	cross	mountain hike	πεζοπορία στο βουνό	κολύμπι στη θάλασσα
+el	cross	σιδηροδρομικός σταθμός	железнодорожный вокзал	автостанция
+el	cross	ηλιακή ενέργεια	solar energy	wind power
+el	cross	παραλία	пляж	бассейн

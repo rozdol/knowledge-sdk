@@ -96,9 +96,10 @@ class DashboardIntegratedAcceptanceTest < DashboardAppTest
       path = "/api/v1/finance/positions?owner_id=#{DashboardFinanceFixture::OWNER}&as_of=2026-10-25"
       original = KnowledgeFinance::Projection.method(:new)
       builds = 0
-      factory = lambda do |**arguments|
+      # Minitest 5.11 forwards stub keywords as a positional Hash on Ruby 4.
+      factory = lambda do |options = {}, **arguments|
         builds += 1
-        original.call(**arguments)
+        original.call(**options.merge(arguments))
       end
       KnowledgeFinance::Projection.stub(:new, factory) do
         2.times do |index|
@@ -135,7 +136,7 @@ class DashboardIntegratedAcceptanceTest < DashboardAppTest
 
   def test_p7_finance_without_crm_uses_only_installed_domain_metadata
     with_app(schema: false, grants: GRANTS) do |root, app, secret, settings, _advance|
-      DashboardFinanceFixture.build(root)
+      DashboardFinanceFixture.build(root, now: Time.utc(2026, 10, 25, 12))
       before = DashboardReadSnapshot.capture(root, database_path: settings.dataset_path)
       cookie, = login(app, secret)
       scopes = JSON.parse(request(app, "GET", "/api/v1/finance/scopes", cookie: cookie).body)

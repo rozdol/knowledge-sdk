@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Knowledge SDK local graph index pointer v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "vault", "active", "previous", "signature"],
+  "properties": {
+    "format": {"const": 1},
+    "vault": {"$ref": "#/$defs/digest"},
+    "active": {"$ref": "#/$defs/entry"},
+    "previous": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/entry"}]},
+    "signature": {"$ref": "#/$defs/digest"}
+  },
+  "$defs": {
+    "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$", "maxLength": 64},
+    "entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["generation", "sha256", "source"],
+      "properties": {
+        "generation": {"type": "string", "pattern": "^[0-9a-f]{32}$", "maxLength": 32},
+        "sha256": {"$ref": "#/$defs/digest"},
+        "source": {"$ref": "#/$defs/digest"}
+      }
+    }
+  }
+}

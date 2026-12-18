@@ -13,6 +13,7 @@ module KnowledgeExtraction
 
     def initialize(vault_root:, clock: nil)
       @vault_root = Pathname.new(vault_root).expand_path
+      @runtime = KnowledgeSDK::Runtime.reader(@vault_root)
       @root = @vault_root.join(RUNTIME)
       @evidence_store = SourceEvidenceStore.new(vault_root: vault_root)
       @clock = clock || -> { Time.now }
@@ -100,6 +101,14 @@ module KnowledgeExtraction
     end
 
     private
+
+    def proposal_path(proposal_id)
+      @root.join("proposals", "#{safe_id(proposal_id, 'proposal')}.json")
+    end
+
+    def approval_path(proposal_id)
+      @root.join("approvals", "#{safe_id(proposal_id, 'proposal')}.json")
+    end
 
     def source_entries
       path = @root.join("sources.json")

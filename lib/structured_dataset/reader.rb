@@ -4,6 +4,7 @@ module StructuredDataset
   # Shares Engine read semantics, but has no writer, Engine, receipt or event bridge.
   class Reader
     include ReadOperations
+    include History
 
     CATALOG = {
       "sde_datasets" => %w[dataset_id table_name schema_version schema_json created_at updated_at],
@@ -12,6 +13,7 @@ module StructuredDataset
     }.freeze
 
     def initialize(vault_root:, database_path:, clock: nil, graph_snapshot: nil)
+      @vault_root = vault_root
       @registry = Registry.new(vault_root: vault_root, graph_snapshot: graph_snapshot)
       @database = Database.new(vault_root: vault_root, path: database_path, clock: clock)
       @connection_key = "structured_dataset_reader_#{object_id}".to_sym
@@ -31,7 +33,7 @@ module StructuredDataset
         validate_storage!(connection)
         Thread.current[@connection_key] = connection
         begin
-          yield self
+          @registry.with_snapshot { yield self }
         ensure
           Thread.current[@connection_key] = nil
         end

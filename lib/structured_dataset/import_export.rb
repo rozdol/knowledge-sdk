@@ -17,6 +17,11 @@ module StructuredDataset
     end
 
     def import(reference, path:, format: nil, provenance: {})
+      rows, source = parse_import(path, format, provenance)
+      @engine.import_rows(reference, rows, source)
+    end
+
+    def parse_import(path, format, provenance)
       source = Pathname.new(path).expand_path
       raise ImportError, "import file does not exist" unless source.file?
 
@@ -28,7 +33,7 @@ module StructuredDataset
              end
       raise ImportError, "import contains no rows" if rows.empty?
 
-      @engine.import_rows(reference, rows, provenance.merge(source: provenance[:source] || provenance["source"] || source.to_s))
+      [rows, provenance.merge(source: provenance[:source] || provenance["source"] || source.to_s)]
     rescue CSV::MalformedCSVError, JSON::ParserError => error
       raise ImportError, "invalid #{selected || 'import'}: #{error.message}"
     end

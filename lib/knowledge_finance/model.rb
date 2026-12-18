@@ -112,12 +112,15 @@ module KnowledgeFinance
                  cash real_estate land vehicle movable collectible artwork loan credit_card credit_facility other].freeze
     attr_reader :root
 
-    def initialize(vault_root:)
+    def initialize(vault_root:, transaction: nil)
+      @transaction = transaction
       @root = File.expand_path(vault_root.to_s)
     end
 
     def repository
-      KnowledgeGraph::Repository.new(vault_root: root, registry: KnowledgeGraph::SchemaRegistry.new(vault_root: root))
+      registry = KnowledgeGraph::SchemaRegistry.new(vault_root: root)
+      return @transaction.graph_repository(registry) if @transaction
+      KnowledgeGraph::Repository.new(vault_root: root, registry: registry)
     end
 
     def snapshot

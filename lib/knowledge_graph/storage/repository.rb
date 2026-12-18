@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "pathname"
+require "digest"
 
 module KnowledgeGraph
   class Record
@@ -46,6 +47,29 @@ module KnowledgeGraph
       @vault_root = Pathname.new(vault_root)
       @registry = registry
       @records = nil
+      @by_path = nil
+      @dependencies = nil
+    end
+
+    def track_changes!
+      raise TransactionError, "cannot track an existing snapshot" if @records && !@dependencies
+
+      @dependencies ||= {}
+      self
+    end
+
+    # A new Markdown file can introduce a duplicate relationship. Compare
+    # membership as well as bytes without parsing the YAML a second time.
+    def verify_unchanged!
+      return unless @records && @dependencies
+      paths = candidate_paths
+      return if paths == @dependencies.keys && paths.all? do |path|
+        Digest::SHA256.file(@vault_root.join(path).to_s).hexdigest == @dependencies.fetch(path)
+      end
+
+      raise TransactionError, "concurrent modification of relationship dependencies"
+    rescue SystemCallError
+      raise TransactionError, "relationship dependencies unavailable"
     end
 
     def find(entity_id)
@@ -69,7 +93,10 @@ module KnowledgeGraph
     end
 
     def find_by_path(relative_path)
-      records.values.find { |record| record.relative_path == relative_path.to_s }
+      @by_path ||= records.each_value.each_with_object({}) do |record, index|
+        index[record.relative_path] = record
+      end.freeze
+      @by_path[relative_path.to_s]
     end
 
     def each_record(&block)
@@ -93,11 +120,14 @@ module KnowledgeGraph
       @records ||= load_records.freeze
     end
 
-    def load_records
-      markdown_paths.each_with_object({}) do |relative, result|
-        next if EXCLUDED_PREFIXES.any? { |prefix| relative.start_with?(prefix) }
+    def candidate_paths
+      markdown_paths.reject { |relative| EXCLUDED_PREFIXES.any? { |prefix| relative.start_with?(prefix) } }
+    end
 
+    def load_records
+      candidate_paths.each_with_object({}) do |relative, result|
         content = @vault_root.join(relative).read
+        @dependencies[relative] = Digest::SHA256.hexdigest(content) if @dependencies
         next unless content.start_with?("---\n", "---\r\n")
 
         document = MarkdownDocument.parse(content, source: relative)

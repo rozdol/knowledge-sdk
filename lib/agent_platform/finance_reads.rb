@@ -198,10 +198,9 @@ module AgentPlatform
     end
 
     def load_rows(reader, id, columns)
-      rows, offset = [], 0
+      rows = []
       audit_columns = StructuredDataset::Definition::RESERVED_COLUMNS.each_with_object({}) { |key, index| index[key] = true }
-      loop do
-        page = reader.query(id, order: "row_id:asc", limit: 10_000, offset: offset, columns: columns)
+      StructuredDataset::History.each_page(reader, id, owner_id: @args.fetch("owner_id"), columns: columns, finance: true) do |page|
         rows.concat(page.select do |row|
           next false unless row["owner_id"] == @args["owner_id"] && (row["sensitivity"] != "restricted" || restricted?)
           refs = []
@@ -215,9 +214,6 @@ module AgentPlatform
             end
           end
         end)
-        break if page.length < 10_000
-        offset += 10_000
-        raise StructuredDataset::StorageUnavailable, "finance_replay_bound_reached" if offset >= 100_000
       end
       rows
     end

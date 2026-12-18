@@ -8,8 +8,10 @@ module KnowledgeGraph
   class ReceiptStore
     RUNTIME_PREFIX = "#{KnowledgeSDK::RUNTIME_PATH}/".freeze
 
-    def initialize(vault_root:)
+    def initialize(vault_root:, runtime: nil)
       @vault_root = Pathname.new(vault_root)
+      @runtime = KnowledgeSDK::Runtime.reader(@vault_root, runtime)
+      @writer = KnowledgeSDK::Runtime::FileWriter.new(vault_root: @vault_root)
     end
 
     def fingerprint(intent)
@@ -17,10 +19,11 @@ module KnowledgeGraph
     end
 
     def fetch(fingerprint)
-      path = @vault_root.join(relative_path(fingerprint))
-      return nil unless path.file?
-
-      data = JSON.parse(path.read)
+      raw = @runtime.receipt(fingerprint)
+      return nil unless raw
+      yield raw if block_given?
+      data = JSON.parse(raw.dup)
+      raise AuditError, "receipt identity mismatch" unless data["fingerprint"] == fingerprint
       result = data.fetch("result")
       Result.new(
         intent_type: result.fetch("intent_type"),
@@ -30,7 +33,7 @@ module KnowledgeGraph
         replayed: true
       )
     rescue JSON::ParserError, KeyError => error
-      raise AuditError, "invalid idempotency receipt #{path}: #{error.message}"
+      raise AuditError, "invalid idempotency receipt #{@vault_root.join(relative_path(fingerprint))}: #{error.message}"
     end
 
     def stage(transaction, fingerprint, intent, result)
@@ -39,7 +42,8 @@ module KnowledgeGraph
         "intent" => intent_payload(intent),
         "result" => result_payload(result)
       }
-      transaction.write(relative_path(fingerprint), JSON.pretty_generate(payload) + "\n")
+      KnowledgeSDK::Runtime.file_writer!(@runtime)
+      @writer.stage(transaction, fingerprint, JSON.pretty_generate(payload) + "\n")
     end
 
     def intent_payload(intent)
@@ -60,9 +64,7 @@ module KnowledgeGraph
     end
 
     def relative_path(fingerprint)
-      raise AuditError, "invalid receipt fingerprint" unless fingerprint.match?(/\A[0-9a-f]{64}\z/)
-
-      "#{RUNTIME_PREFIX}receipts/#{fingerprint}.json"
+      KnowledgeSDK::Runtime::Files.receipt_path(fingerprint)
     end
 
     def canonical(value)

@@ -45,6 +45,10 @@ DashboardFinanceFixture.build(vault) if finance
 settings_file = File.join(operator, "settings.json")
 settings_values = { version: 1, permissions: %w[graph:read capture:read intelligence:read activity:read] + (finance ? %w[finance:read dataset:read] : []) + (health ? %w[health:read dataset:read] : []) + (operations ? %w[orchestration:read notification:read] : []) }
 settings_values.merge!(schedule_config: schedule_config, execution_timezone: "Europe/Berlin") if operations
+if ENV["KG_TEST_INDEXED"] == "1"
+  KnowledgeSDK::GraphIndex.new(vault_root: vault).build
+  settings_values[:graph_reads] = "indexed"
+end
 File.write(settings_file, JSON.generate(settings_values), mode: "w", perm: 0o600)
 secret = SecureRandom.urlsafe_base64(32)
 secret_file = File.join(operator, "secret")

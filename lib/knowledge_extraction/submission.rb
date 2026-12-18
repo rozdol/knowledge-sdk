@@ -10,6 +10,7 @@ module KnowledgeExtraction
     end
 
     def submit(proposal_id, dry_run: false)
+      @engine.recover_pending! if !dry_run && @engine.respond_to?(:recover_pending!)
       proposal = @store.load(proposal_id)
       ProposalValidator.new.validate!(proposal)
       approval = @store.approval(proposal_id)

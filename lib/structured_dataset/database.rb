@@ -11,11 +11,14 @@ module StructuredDataset
     RUNTIME_PATH = KnowledgeSDK::DATASET_PATH
     ENGINE_SCHEMA_VERSION = 3
 
-    attr_reader :path
+    attr_reader :path, :vault_root
 
     def initialize(vault_root:, path: nil, clock: nil)
+      @vault_root = vault_root
       @path = Pathname.new(path || KnowledgeSDK.dataset_path(vault_root)).expand_path
       @clock = clock || -> { Time.now }
+      @operation_key = :"dataset_operation_#{object_id}"
+      @observer_key = :"dataset_commit_#{object_id}"
     end
 
     def available?
@@ -36,7 +39,22 @@ module StructuredDataset
       ENGINE_SCHEMA_VERSION
     end
 
+    def active_operation
+      Thread.current[@operation_key]
+    end
+
+    def pin_operation(connection, transaction)
+      raise ConsistencyError, "nested Dataset operation" if active_operation
+      begin
+        Thread.current[@operation_key] = { connection: connection, transaction: transaction }
+        yield active_operation
+      ensure
+        Thread.current[@operation_key] = nil
+      end
+    end
+
     def with_connection
+      return yield(active_operation.fetch(:connection)) if active_operation
       load_sqlite!
       FileUtils.mkdir_p(path.dirname)
       database = SQLite3::Database.new(path.to_s)
@@ -49,18 +67,55 @@ module StructuredDataset
       database&.close
     end
 
-    def transaction(database)
+    def with_commit_observer(observer)
+      previous = Thread.current[@observer_key]
+      Thread.current[@observer_key] = observer
+      yield
+    ensure
+      Thread.current[@observer_key] = previous
+    end
+
+    def transaction(database, decision: nil)
+      if active_operation
+        raise ConsistencyError, "unexpected nested connection" unless active_operation[:connection].equal?(database)
+        return yield
+      end
+      outer_transaction(database, decision) { yield }
+    end
+
+    def outer_transaction(database, decision)
       database.execute("BEGIN IMMEDIATE")
       value = yield
+      committing = true
       database.execute("COMMIT")
+      committing = false
+      Thread.current[@observer_key]&.call
       value
     rescue StandardError
-      database.execute("ROLLBACK") rescue nil
+      begin
+        database.execute("ROLLBACK")
+      rescue StandardError
+        if committing
+          Thread.current[@observer_key]&.call
+          return value if decision && decision.committed?
+        end
+      end
       raise
     end
 
     # A separate connection lifecycle: never creates directories/storage or migrates.
-    def with_read_connection
+    def with_read_connection(&block)
+      read_snapshot(&block)
+    end
+
+    # Verify a recovery writer without exposing a query connection to callers.
+    def verify_insert_log!(log)
+      raise ConsistencyError, "unexpected log" unless log.instance_of?(KnowledgeSDK::DatasetInsertLog) && log.database.equal?(self)
+      read_snapshot { |connection| log.validate!(connection) }
+      true
+    end
+
+    def read_snapshot
       raise StorageUnavailable, "dataset_storage_missing" unless path.file?
 
       load_sqlite!
@@ -84,6 +139,8 @@ module StructuredDataset
         connection.close
       end
     end
+
+    private :read_snapshot, :outer_transaction
 
     def create_dataset(database, dataset_id:, table_name:, definition:, created_at: timestamp)
       Names.identifier!(table_name, "table name")

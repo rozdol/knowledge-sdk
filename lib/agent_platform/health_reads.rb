@@ -108,11 +108,10 @@ module AgentPlatform
     end
 
     def load_rows(reader, registration, description)
-      offset = 0
       columns = description.fetch("columns").map { |column| column.fetch(:name) } + %w[row_id evidence_id]
       audit_columns = StructuredDataset::Definition::RESERVED_COLUMNS.each_with_object({}) { |key, index| index[key] = true }
-      loop do
-        page = reader.query(registration.id, order: "row_id:asc", limit: 10_000, offset: offset, columns: columns)
+      # Visibility and ownership conflicts must be checked across the entire source.
+      StructuredDataset::History.each_page(reader, registration.id, columns: columns) do |page|
         @read_count += page.length
         raise StructuredDataset::StorageUnavailable, "laboratory_source_bound_reached" if @read_count > SOURCE_LIMIT
         page.each do |row|
@@ -144,8 +143,6 @@ module AgentPlatform
           @subjects << id
           @rows << item
         end
-        break if page.length < 10_000
-        offset += page.length
       end
     end
 

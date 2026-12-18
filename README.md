@@ -47,7 +47,7 @@ For source development:
 bundle install
 bundle exec rake test
 gem build knowledge-sdk.gemspec
-gem install ./knowledge-sdk-18.0.0.gem
+gem install ./knowledge-sdk-18.1.0.gem
 ```
 
 During source development, use `ruby bin/kg`; after installation, use `kg`.
@@ -216,3 +216,68 @@ kg analyze 'Monthly investment P&L for the past year' --json
 See [Finance Plugin](docs/Finance%20Plugin/README.md) for supported accounting slices, structured chat
 requests, imports, privacy and explicit limitations. Physical option settlement, broad corporate actions,
 complete tax accounting and unrestricted financial NLP remain unfinished.
+
+### Optional local graph index
+
+`kg index build`, `status`, `verify`, `rebuild`, `sync` and `rollback` manage an owner-local, disposable SQLite
+projection. Markdown remains authoritative. Six read scenarios support opt-in shadow comparison and indexed candidates. See [configuration, benchmarks and rollback](docs/Storage-P2-Readiness.ru.md).
+
+Use `kg index sync` to reconcile external edits. [Post-commit synchronization](docs/Storage-P2.2-Readiness.ru.md) is opt-in.
+
+### Isolated validation
+
+Writes use a private temporary candidate and the full SDK validator. Independent copies are the
+default. On macOS, `KG_VALIDATION_COPY=auto` tries filesystem clones with independent copy fallback.
+See [P2.2 measurements and recovery](docs/Storage-P2.3-Readiness.ru.md).
+
+### Optional Dashboard indexed reads
+
+An operator can opt into `"graph_reads": "indexed"` in the external **Dashboard settings**
+after separately publishing an SDK generation. Contacts and Captures keep the typed Gateway
+contracts. Default mode is direct. See [measurements and limitations](docs/Storage-P3-Readiness.ru.md).
+
+### Runtime storage
+
+Audit and Intent receipts default to v18 files. An explicit offline
+[group A migration](docs/Storage-P3.3-Readiness.ru.md) can activate SQLite
+on an isolated copy. The active database requires a P0 journal for Engine
+writes. Opening the SDK or Dashboard never migrates storage.
+
+For the offline return to v18, see the [P3.3 runbook and audit](docs/Storage-P4-Readiness.ru.md).
+An isolated v18 reader must verify the proposed files before publication.
+Retain all recovery state and backups until the full round trip is verified.
+
+### Optional local semantic index
+
+The [P4.1 SDK experiment](docs/Storage-Semantic-ADR.ru.md) requires an explicit
+model, trusted access projection and private local directory outside the Vault.
+Normal search remains lexical. No weights are downloaded. See the
+[synthetic measurements and limits](docs/Storage-P4.2-Readiness.ru.md).
+
+Use `index.retrieve(query, mode: :hybrid)` to request reciprocal rank fusion
+over explicitly authorized notes and Captures. Omitting the mode selects
+lexical retrieval. Inspect `result[:mode]` before using the scores.
+[API and limitations](docs/Storage-Semantic-ADR.ru.md) ·
+[P0–P4.2 audit and rollout decision](docs/Storage-P4.2-Audit.ru.md).
+
+### One-command migration for a trusted local copy
+
+Close all writers and sync clients. For a copy with an existing local Dataset v3 database
+and file-based Runtime, run from the SDK checkout:
+
+```sh
+bin/kg-migrate-local "/path/to/Vault copy"
+```
+
+This installs the two Dataset commit logs after a verified local backup and restore rehearsal.
+It needs no removable media, passphrase or signing key. Backups are **unencrypted** in
+`~/.knowledge-sdk/local-migrations/`. Use the same command with `--check` or `--rollback`
+before the path. See the [local profile, session API and limits](docs/Storage-Local.ru.md).
+The protected operator workflow remains separate.
+
+### Storage release candidate
+
+[18.1.0.rc6 qualification](docs/Storage-RC6-Audit.ru.md) is for isolated
+synthetic testing only. Follow the [offline runbook](docs/Storage-RC-Runbook.ru.md).
+The source checkout is at 18.1.0. The packager sets the prerelease
+version in an isolated staging directory. No upgrade or rollout is automatic.

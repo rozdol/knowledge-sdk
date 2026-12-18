@@ -9,16 +9,24 @@ module KnowledgeGraph
   class AuditLog
     attr_reader :path
 
-    def initialize(vault_root:, clock: nil, id_generator: nil, actor_id: nil, run_id: nil)
+    def initialize(vault_root:, clock: nil, id_generator: nil, actor_id: nil, run_id: nil, runtime: nil)
       @vault_root = Pathname.new(vault_root)
-      @path = @vault_root.join(KnowledgeSDK::RUNTIME_PATH, "audit.jsonl")
+      @runtime = KnowledgeSDK::Runtime.reader(@vault_root, runtime)
+      @writer = KnowledgeSDK::Runtime::FileWriter.new(vault_root: @vault_root)
+      @path = @writer.path
       @clock = clock || -> { Time.now }
       @id_generator = id_generator || IdGenerator.new(clock: @clock)
       @actor_id = actor_id
       @run_id = run_id
     end
 
-    def record(intent:, fingerprint:, result: nil, error: nil, rollback:, duration_ms:)
+    def record(**arguments)
+      event = prepare(**arguments)
+      append(event)
+      event.fetch("id")
+    end
+
+    def prepare(intent:, fingerprint:, result: nil, error: nil, rollback:, duration_ms:)
       event = {
         "id" => @id_generator.generate("audit"),
         "timestamp" => @clock.call.iso8601,
@@ -36,19 +44,34 @@ module KnowledgeGraph
         "actor_id" => @actor_id
       }
       event["error"] = { "class" => error.class.name, "message" => error.message } if error
-      append(event)
-      event.fetch("id")
+      event
+    end
+
+    def append_once(event)
+      KnowledgeSDK::Runtime.file_writer!(@runtime)
+      @writer.append_once(event)
     end
 
     def events
-      return [] unless path.file?
+      each_event.to_a
+    end
 
-      path.each_line.map { |line| JSON.parse(line) }
+    def each_event
+      return enum_for(__method__) unless block_given?
+      @runtime.each_audit { |line| yield JSON.parse(line) }
     rescue JSON::ParserError => error
       raise AuditError, "invalid audit log #{path}: #{error.message}"
     end
 
     def find(event_id)
+      sql = @runtime.persistent if @runtime.is_a?(KnowledgeSDK::Runtime::Files)
+      if sql
+        raw = sql.find(event_id)
+        raise EntityNotFound, "audit event not found: #{event_id}" unless raw
+        event = JSON.parse(raw)
+        raise AuditError, "audit identity mismatch" unless event["id"] == event_id.to_s
+        return event
+      end
       events.reverse_each.find { |event| event["id"] == event_id.to_s } ||
         raise(EntityNotFound, "audit event not found: #{event_id}")
     end
@@ -56,17 +79,8 @@ module KnowledgeGraph
     private
 
     def append(event)
-      FileUtils.mkdir_p(path.dirname)
-      File.open(path, File::WRONLY | File::APPEND | File::CREAT, 0o600) do |file|
-        file.flock(File::LOCK_EX)
-        file.write(JSON.generate(event) + "\n")
-        file.flush
-        file.fsync
-      ensure
-        file.flock(File::LOCK_UN) rescue nil
-      end
-    rescue SystemCallError => error
-      raise AuditError, "could not append audit event: #{error.message}"
+      KnowledgeSDK::Runtime.file_writer!(@runtime)
+      @writer.append(event)
     end
   end
 end

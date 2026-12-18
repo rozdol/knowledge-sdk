@@ -51,10 +51,18 @@ module KnowledgeGraph
       self
     end
 
+    def recover_pending!
+      @executor.recover_pending!
+    end
+
     def execute(intent)
       raise InvalidIntent, "execute expects a KnowledgeGraph::Intent" unless intent.is_a?(Intent)
 
       @executor.execute(intent)
+    end
+
+    def stage_registration(intent, transaction)
+      @executor.stage_registration(intent, transaction)
     end
 
     def create_person(**attributes)

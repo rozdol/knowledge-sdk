@@ -5,6 +5,7 @@ module KnowledgeFinance
     attr_reader :catalog, :engine, :clock
 
     def initialize(vault_root:, dataset_engine: nil, clock: nil, include_restricted: false, reporting_currency: "EUR", catalog: nil, cache_projections: false)
+      @vault_root = vault_root
       @catalog = catalog || Catalog.new(vault_root: vault_root)
       @clock = clock || -> { Time.now }
       @engine = dataset_engine || StructuredDataset::Engine.new(vault_root: vault_root, clock: @clock)
@@ -48,17 +49,15 @@ module KnowledgeFinance
       @include_restricted
     end
 
-    def rows(dataset)
+    def rows(dataset, owner_id: nil)
       result = []
-      offset = 0
-      loop do
-        page = engine.query(dataset, order: "row_id:asc", limit: 10_000, offset: offset)
-        result.concat(page.select { |row| visible?(row) })
-        break if page.length < 10_000
-        offset += 10_000
-        raise InvalidFinance, "finance replay exceeds 100000 rows; partition import history before querying" if offset >= 100_000
+      StructuredDataset::History.each_page(engine, dataset, owner_id: owner_id, finance: true) do |page|
+        result.concat(page.select { |row| (!owner_id || row["owner_id"] == owner_id) && visible?(row) })
       end
       result
+    rescue StructuredDataset::StorageUnavailable => error
+      raise unless error.code == "finance_replay_bound_reached"
+      raise InvalidFinance, "finance replay exceeds 100000 rows; partition import history before querying"
     rescue StructuredDataset::DatasetNotFound
       []
     end
@@ -87,7 +86,7 @@ module KnowledgeFinance
       if @projection_cache && @projection_cache.key?(key)
         return @projection_cache.fetch(key)
       end
-      value = Projection.new(events: rows("finance_events").select { |row| row["owner_id"] == owner_id },
+      value = Projection.new(events: rows("finance_events", owner_id: owner_id).select { |row| row["owner_id"] == owner_id },
                              catalog: catalog, as_of: at)
       if @projection_cache
         while @projection_cache.length >= 4
@@ -121,7 +120,7 @@ module KnowledgeFinance
     end
 
     def observation(type, owner:, at:, asset_id: nil, currency: nil, base: nil)
-      rows("finance_observations").select do |row|
+      rows("finance_observations", owner_id: owner).select do |row|
         row["observation_type"] == type && row["owner_id"] == owner &&
           Time.iso8601(row["as_of"]) <= Time.iso8601(at) &&
           (!asset_id || row["asset_id"] == asset_id) && (!currency || row["currency"] == currency) &&
@@ -309,7 +308,7 @@ module KnowledgeFinance
       start = timestamp(from, end_of_day: false)
       finish = timestamp(to)
       raise InvalidFinance, "report end precedes start" if start >= finish
-      obs = rows("finance_observations").select do |r|
+      obs = rows("finance_observations", owner_id: owner).select do |r|
         r["owner_id"] == owner && r["observation_type"] == "portfolio" && r["currency"] == currency &&
           r["as_of"] >= start && r["as_of"] <= finish && r["quality"] == "verified"
       end.sort_by { |r| [r["as_of"], r["observation_key"]] }

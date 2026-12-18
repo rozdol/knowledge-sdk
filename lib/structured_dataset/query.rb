@@ -10,7 +10,7 @@ module StructuredDataset
     attr_reader :sql, :binds
 
     def initialize(database:, definition:, table_name:, where: nil, order: nil,
-                   limit: 100, offset: 0, columns: nil, row_id: nil)
+                   limit: 100, offset: 0, columns: nil, row_id: nil, after_row_id: nil, owner_id: nil)
       @database = database
       @definition = definition
       @table_name = Names.identifier!(table_name, "table name")
@@ -18,6 +18,15 @@ module StructuredDataset
       @binds = []
       selected = selected_columns(columns)
       clauses = []
+      if owner_id
+        clauses << "#{@database.quote_identifier(validate_column('owner_id'))} = ?"
+        @binds << owner_id.to_s
+      end
+      if after_row_id
+        raise InvalidQuery, "cursor requires ascending row_id" unless order == "row_id:asc" && offset == 0
+        clauses << "row_id > ?"
+        @binds << after_row_id.to_s
+      end
       if row_id
         clauses << "row_id = ?"
         @binds << row_id.to_s

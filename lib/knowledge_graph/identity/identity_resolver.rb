@@ -64,6 +64,21 @@ module KnowledgeGraph
       end
     end
 
+    # The derived index uses exactly the same identity rules as resolution.
+    def lookup_terms(query, strong_only)
+      terms = ([:id] + STRONG_FIELDS.values).map { |kind| [kind.to_s, normalize(kind, query)] }
+      terms << ["alias", normalize(:name, query)] unless strong_only
+      terms
+    end
+
+    def index_terms(record)
+      names = NAME_FIELDS.flat_map do |field|
+        Array(record.data[field]).map { |value| [field, normalize(:name, value)] }
+      end
+      strong = strong_values(record).map { |kind, value| [kind.to_s, normalize(kind, value)] }
+      [names.uniq, strong.uniq]
+    end
+
     private
 
     def matching_signals(record, query, strong_only)

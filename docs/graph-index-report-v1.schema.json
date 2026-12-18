@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Knowledge SDK index CLI v1",
+  "oneOf": [
+    {
+      "type": "object", "additionalProperties": false,
+      "required": ["status", "format", "generation"],
+      "properties": {
+        "status": {"const": "ok"},
+        "format": {"const": 1},
+        "generation": {"type": "string", "pattern": "^[0-9a-f]{32}$", "maxLength": 32}
+      },
+      "examples": [{"status": "ok", "format": 1, "generation": "0123456789abcdef0123456789abcdef"}]
+    },
+    {
+      "type": "object", "additionalProperties": false,
+      "required": ["status"],
+      "properties": {"status": {"type": "string", "pattern": "^(missing|stale|index_[a-z_]+|unsafe_index_[a-z_]+)$"}},
+      "examples": [{"status": "missing"}, {"status": "stale"}]
+    }
+  ]
+}

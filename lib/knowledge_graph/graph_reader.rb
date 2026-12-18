@@ -39,6 +39,7 @@ module KnowledgeGraph
 
   class GraphReader
     def initialize(vault_root:)
+      @vault_root = vault_root
       @schema_registry = SchemaRegistry.new(vault_root: vault_root)
       @relationship_registry = RelationshipRegistry.new(vault_root: vault_root)
       @repository = Repository.new(vault_root: vault_root, registry: @schema_registry)
@@ -54,13 +55,34 @@ module KnowledgeGraph
     end
 
     def search(query, entity_type: nil, strong_only: false, record_filter: nil)
-      @identity_resolver.search(query, entity_type: entity_type, strong_only: strong_only, record_filter: record_filter).map do |match|
-        { entity: EntitySnapshot.new(match.record), signals: match.signals.map(&:to_s).sort.freeze }.freeze
-      end.freeze
+      allowed = {}
+      filter = record_filter && lambda do |record|
+        key = [record.id, record.data, record.relative_path]
+        allowed.fetch(key) { allowed[key] = record_filter.call(record) }
+      end
+      compare = lambda do |a, b|
+        plain = ->(items) { items.map { |item| [item[:entity].to_h, item[:signals]] } }
+        plain.call(a) == plain.call(b)
+      end
+      KnowledgeSDK::IndexReads.run(@vault_root, :identity, compare: compare) do |reader, phase|
+        resolver = if reader
+                     IdentityResolver.new(repository: reader.identity(query, strong_only))
+                   elsif phase
+                     IdentityResolver.new(repository: fresh_repository)
+                   else
+                     @identity_resolver
+                   end
+        resolver.search(query, entity_type: entity_type, strong_only: strong_only, record_filter: filter).map do |match|
+          { entity: EntitySnapshot.new(match.record), signals: match.signals.map(&:to_s).sort.freeze }.freeze
+        end.freeze
+      end
     end
 
     def find(entity_id)
-      EntitySnapshot.new(@repository.resolve(entity_id))
+      KnowledgeSDK::IndexReads.run(@vault_root, :entity, compare: ->(a, b) { a.to_h == b.to_h }) do |reader, phase|
+        repo = reader ? reader.repository : (phase ? fresh_repository : @repository)
+        EntitySnapshot.new(repo.resolve(entity_id))
+      end
     end
 
     def self_entity
@@ -102,6 +124,12 @@ module KnowledgeGraph
         end
       end
       found
+    end
+
+    private
+
+    def fresh_repository
+      Repository.new(vault_root: @vault_root, registry: SchemaRegistry.new(vault_root: @vault_root))
     end
   end
 end

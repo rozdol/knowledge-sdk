@@ -15,6 +15,7 @@ module AgentPlatform
       @scan_mutex = Mutex.new
       @file_fingerprints = {}
       reset(nil)
+      @parsed = {}
     end
 
     def version
@@ -44,9 +45,27 @@ module AgentPlatform
       end
     end
 
+    # Immutable raw inputs only. Never cache a visibility decision or an HTTP
+    # page. Rebind on every authenticated generation and fence in-flight clears.
+    def indexed_snapshot(version, operation)
+      slot = @mutex.synchronize do
+        if version != @parsed_version
+          @parsed_version = version
+          @parsed = {}
+        end
+        return @parsed.fetch(operation) if @parsed.key?(operation)
+
+        @parsed
+      end
+      value = yield
+      @mutex.synchronize { slot[operation] = value if value && slot.equal?(@parsed) }
+      value
+    end
+
     def clear
       @mutex.synchronize do
         reset(nil)
+        @parsed = {}
         @fingerprint_mutex.synchronize { @file_fingerprints.clear }
       end
     end

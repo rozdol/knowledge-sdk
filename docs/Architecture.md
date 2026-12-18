@@ -1,5 +1,7 @@
 # Architecture Guide
 
+The [P0–P4 storage implementation plan (Russian)](Storage-Implementation-Plan.ru.md) describes proposed changes, migration checks and rollback procedures. This guide describes the current implementation.
+
 ## Product and Vault boundary
 
 `knowledge-sdk` is the only software product. There is no companion product or required repository named `knowledge-vault`. Any Obsidian Vault may attach as an independent client and retains its own name, layout, ontology, repository, and lifecycle.
@@ -339,6 +341,65 @@ Files are staged in memory. Before commit, the Engine re-reads every affected li
 
 The candidate validator receives copies of all validation-relevant Markdown and the staged overlay. Validators are SDK/plugin resources, never executable files copied from an attached Vault. Invalid changes never touch the live Vault.
 
+### Experimental file recovery
+
+With the opt-in FileJournal factory, the Executor checks for interrupted
+writes under the Vault lock before reading receipts. The format 1 HMAC covers
+the Vault path digest, operation UUID, Intent fingerprint, decision and paths
+with before/after bytes, modes and SHA-256 digests. A missing image denotes
+absence. Recovery rolls prepared records back and completes committed records.
+It checks all paths before repairing any and rechecks each repair target.
+Unknown content, changed permissions, unsafe paths and authentication failures
+stop execution and retain the record. The receipt is part of the same write
+set. Audit and publication remain outside that set. See SDK-ADR-027.
+
+### Experimental Dataset insert decisions
+
+SDK-ADR-028 covers a separate opt-in for individual standard Dataset inserts.
+The existing proposal approval path still owns authorization. A transaction
+persists the business row, activity and signed references together. A lost
+COMMIT acknowledgement can be checked on a fresh read-only connection.
+An exact approved retry checks the existing row and activity against the
+decision before returning their IDs. An unsigned, altered or missing decision
+for an existing Intent fails closed. File receipt staging, success audit and
+publication are still separate steps. Finance batches, imports, replacements
+and registration changes use their existing paths.
+
+### Coordinated recovery for two approved insert routes
+
+SDK-ADR-029 adds an explicit mode for standard `InsertDatasetRow` and
+`InsertWeightMeasurement` on an existing signed Dataset. Lock order is
+Vault, Dataset transaction, then the private recovery record. Format 2 binds
+the record to the SQL operation UUID, database scope, row, activity,
+provenance, receipt and audit ID. File-only clients reject that format.
+
+Recovery verifies the signed marker and current catalog, row and activity
+using a fresh read snapshot. The receipt must be missing or match its exact
+image and mode. The Engine appends the original success event once under
+the audit file lock. It scans the JSONL file for that ID, so reconciliation
+cost grows with audit history. A duplicate ID, conflicting content or a
+torn audit line requires review. The next approved retry has its own audit
+entry. Recovery does not execute hooks on behalf of the original request.
+
+### Durable DatasetChanged delivery
+
+SDK-ADR-030 extends the two coordinated insert routes. The signed format 3
+preparation binds a deterministic event, original timestamp, correlation,
+trace and subscriber IDs to an external outbox. The event carries identifiers
+and action only. Receipt and audit recovery precede enqueue. The journal
+remains until the signed queue has been replaced and its directory synced.
+The next explicit drain persists the event before invoking matching registered
+subscribers. A process restart can resume untouched targets and skips
+completed and uncertain attempts. The worker stores exception class names
+without messages. The managed delivery history is independent of ordinary
+EventBus replay and dead letters.
+
+The standard EventStore now holds a file lock across index refresh, sequence
+allocation and append. It rejects duplicate IDs, non-increasing sequence
+numbers and an incomplete final record on refresh. Its recovery method
+checks the entire event body and any previously confirmed sequence.
+An uncertain subscriber outcome requires [explicit reconciliation](Migration%20Guide.md#dataset-event-delivery-rehearsal).
+
 ## YAML and bodies
 
 The writer accepts only scalars and flat scalar lists, emits canonical property order, quotes strings (therefore every wiki link), and rejects nested YAML. Update operations preserve unknown keys and all body bytes. Body-writing capabilities operate only in named `AGENT-MANAGED` sections; merge and rename may perform verified wiki-link target rewrites required for graph consistency.
@@ -357,6 +418,17 @@ An Intent fingerprint is SHA-256 over canonical JSON serialization. A successful
 
 Each attempt appends a local JSONL audit event containing timestamp, Intent payload, affected IDs, result, duration, rollback flag, replay flag, run ID, and actor ID. Runtime data lives under `.knowledge/runtime/`, is local and Git-ignored by the bundled migration guidance, and is operational history rather than a source of canonical facts. Dataset rows live separately at `.knowledge/datasets.sqlite3`.
 
+Relationship handlers share one Repository per Intent. A lazy relative-path index
+resolves merged records within that snapshot. Before applying changes, the
+transaction compares the candidate Markdown path set and file hashes under
+its lock. A concurrent change can abort a write even for an unrelated note.
+
+For Dataset mutations SQLite may commit before the file receipt. A failure
+with `rollback: false` can indicate a committed SQL transaction, an uncertain
+commit or a rollback conflict. See [offline storage diagnostics](Migration%20Guide.md#storage-preflight-and-offline-snapshots-format-1).
+The administrator must investigate before retrying. Storage diagnostics do
+not repair history or deliver missing events.
+
 ## Finance domain extension
 
 `knowledge_finance/` extends the existing Finance analysis plugin, immutable Dataset templates,
@@ -372,3 +444,159 @@ Activity and proposal dependency behavior remain in effect. Linked corrections a
 Planning uses Finance candidates in the existing Planning/Scenario/Decision Engine; neither scenarios
 nor chat can approve, submit, trade or transfer funds. Analysis binds to the existing snapshot/cache
 signature and refuses truncated history. See [Finance Plugin](Finance%20Plugin/README.md).
+
+## Coordinated storage sessions
+
+SDK-ADR-031–033 extend the earlier experimental protocols. StorageGate
+protects graph and Dataset reads, Finance reports, activity, receipt and
+audit reads, CLI data commands, Gateway dispatch and authenticated Dashboard
+data responses. The read lock covers the whole request including cache
+lookup. During exclusive execution or while a durable pending marker exists,
+the SDK raises `StorageGate::Unavailable`, the CLI returns 2, the Gateway
+withholds data and the Dashboard returns 503. Reentrant calls inside the
+coordinator reuse its lock. An ordinary writer participates as a shared
+lock holder and retains the v18 transaction model.
+
+A managed session acquires the Vault lock before opening the outer SQLite
+transaction. The nested registration uses Engine staging and validation.
+The SQL decision binds the operation identity, request, receipt and catalog
+digests. The journal includes both success audits when registration occurs.
+After COMMIT the coordinator reconciles files, audit and the durable outbox
+before removing the read barrier. Subscriber callbacks run separately.
+For a file-only operation the durable decision follows file replacement.
+A recovery conflict retains evidence for review.
+
+Use the [managed rehearsal](Migration%20Guide.md#managed-dataset-v3-rehearsal)
+on isolated synthetic storage. Low-level access to paths, old SDK versions,
+other Vault roots sharing one database and non-cooperating writers fall
+outside this protocol.
+
+## Repository lifetime and Dataset query plans
+
+The transaction owns its graph dependencies. Identity checks, merge and
+deduplication share the same records. The registry binding is local to the
+outer consistent read or the current Intent. Legacy graph registration,
+staged validation and post-commit projections have distinct visibility
+boundaries. SDK-ADR-034 describes these lifetimes.
+
+`StructuredDataset::Reader#each_history_page` selects up to 10,000 rows
+per page, binds owner and cursor separately, and advances in logical
+`row_id` order within one read transaction. Projected columns must include
+`row_id`. The ordinary query API still supports filters, ordering and offsets.
+Only trusted SDK code selects the report strategy. Injected adapters with
+custom query semantics keep their query path. No new agent capability exists.
+
+Finance refuses a source of 100,000 or more rows before owner filtering,
+including when a scoped report would fit. Health accepts 100,000 rows across
+sources and refuses the next row. Its visibility, subject conflicts, missing
+subjects, legacy columns and qualitative values require a complete scan.
+An index alone does not establish that a subject filter is safe. See
+[the migration procedure](Migration%20Guide.md#optional-history-indexes)
+and [P1 measurements](Storage-P1-Readiness.ru.md).
+
+## Local graph index v1
+
+The optional [graph index](Storage-P1.3-Readiness.ru.md) reads canonical Markdown under the shared P0 gate.
+A separate nonblocking directory lock serializes publishers. A builder hashes the inventory, parses those
+bytes with the SDK registries, projects graph references and Capture tokens, closes SQLite, flushes the file
+and renames it into the generation directory. A read-only reopen checks the digest, format, metadata,
+integrity and foreign keys. The publisher checks the source again immediately before replacing the
+authenticated pointer with a same-directory rename and syncing the directory.
+
+Each open pins one generation. Publication retains at most one intact predecessor after successful cleanup.
+A process with an open descriptor can finish reading an unlinked generation on a local POSIX filesystem.
+External editors do not participate in the SDK lock. The candidate reader verifies the complete
+inventory before and after each indexed scenario. The cache confers no access, merge, or mutation rights.
+Post-commit reconciliation is available by explicit configuration.
+
+## Read routing
+
+KnowledgeSDK::IndexReads selects each algorithm from trusted configuration v1, bound to the real Vault
+and Dataset path. The default is legacy. Shadow invokes the pure computation twice within a verified
+generation and returns the original answer. Transport, approval, Dataset search and telemetry handlers
+run once. Per-process counters record only scenario and outcome. Indexed reads hydrate canonical files
+by hash. Graph identity resolution reuses normalization and redirect traversal. Typed relations intersect
+edge IDs with the authorized graph before expansion. Typed Capture renditions changed by redaction or
+Markdown stripping remain eligible even when no raw token matches. Only local unfiltered reads with
+complete fields can rank non-restricted Captures before hydration.
+
+A bounded per-read document map expires on close. Gateway projection keys include Vault, input version,
+generation, principal, permissions, roles, attributes, projection policy version, manifest digest, effective
+date and arguments. Only a digest of the composite key is retained. The transport still validates requests
+and authorizes each operation. See [P1 audit](Storage-P2-Readiness.ru.md).
+
+## Incremental graph publication
+
+The optional after_commit path runs after the Executor returns from canonical persistence and after
+explicit DatasetSession recovery. The SDK forwards changed paths and samples the local audit end offset.
+These hints never establish completeness. The synchronizer hashes the full inventory and compares the
+active document map. Each link, including a dangling one, records a keyed target digest and its source
+path. A changed target invalidates all direct referring documents. Redirect chains remain resolved at
+read time. The selected graph resolves links against both retained and replacement entity paths.
+
+A checked byte copy of the active database receives deletes and inserts in one SQLite transaction.
+The old generation is never opened for writing. The ordinary publication checks apply, including the
+second inventory scan. A missing dependency map, incompatible settings or damaged active generation
+requires a full build. A failed refresh never reverses the canonical Intent.
+
+## Candidate validation (SDK-ADR-039)
+
+ExternalValidator inventories validation inputs, prepares a fresh private directory and applies
+staged writes and deletions. The installed validator runs with that directory as VAULT_ROOT.
+A second inventory checks for source drift. This does not lock external editors or replace the
+P0 commit protocol. The graph index, approval checks and Gateway projections remain independent.
+See [candidate isolation and performance](Storage-P2.3-Readiness.ru.md).
+
+## Dashboard reads (SDK-ADR-040)
+
+The optional Dashboard can explicitly select six typed indexed reads under
+[ADR-001 v1](Dashboard/ADR-001-Indexed-Reads.md). Only Gateway opens the private
+generation. A request never enters GraphIndex.after_commit, build, sync or rollback.
+Direct reads and all other domains keep their existing budgets and policies.
+
+### Runtime group A (P3.1–P3.2)
+
+AuditLog and ReceiptStore delegate physical reads to KnowledgeSDK::Runtime.
+FileWriter retains the P0 transaction protocol. ProposalReader, Timeline and
+ReadViews share the file read interface. InventoryFiles owns bounded job,
+execution, notification and external schedule reads. No consumer selects a
+database from Vault metadata. Runtime.compare uses a private, disposable
+SQLite database. Only a trusted local operator should use with_comparison
+and the returned block-scoped reader. Keep access policy in the calling
+service. See [SDK-ADR-041](../ARCHITECTURE_DECISIONS.md).
+
+After explicit activation the Runtime reader resolves a trusted operator
+pointer on access. AuditLog.find queries the unique ID index. Use
+KnowledgeSDK::Runtime.with_snapshot for related reads under one shared gate
+and one SQLite read transaction. The reader is scoped to the calling thread
+and block. A P0 transaction routes staged receipt images and audit records to
+SQLite in one transaction. See [SDK-ADR-042](../ARCHITECTURE_DECISIONS.md).
+
+### Reverse migration and read scopes
+
+Runtime::Migration#rollback is an offline operation. Its verifier receives
+only an isolated copy of the proposed group A file tree. Compare v18 results
+to the source before returning true. The active database and prior tree are
+retained under a private per-transition archive in the Runtime directory.
+An interrupted transition must resume under the same operator configuration.
+
+Runtime.with_snapshot shares one read transaction with ordinary AuditLog and
+ReceiptStore calls for the same root in the current execution context. Scope
+exit clears the binding. AuditLog#each_event streams verified rows for callers
+that do not need a materialized history. See SDK-ADR-043.
+
+### Local semantic retrieval
+
+`KnowledgeSDK::SemanticIndex` is an opt-in SDK read surface under StorageGate.
+The host supplies current grants independently of Vault content. Projection
+and source checks precede local encoding. The single active signed snapshot
+has no authority over visibility, facts, actions or approvals. See
+[SDK-ADR-044](Storage-Semantic-ADR.ru.md) for publication and revocation.
+
+### Hybrid reads
+
+SDK-ADR-045 adds `SemanticIndex#retrieve` over the same authorized chunks
+for both channels. The host resolves current grants again before release.
+Only verified offsets and hashes can be reused across calls. No query,
+text or decoded vector cache survives a request. Default SDK routes stay
+unchanged. See [evaluation](Storage-P4.2-Audit.ru.md).

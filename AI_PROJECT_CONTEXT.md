@@ -5,7 +5,7 @@
 | Field | Value |
 |---|---|
 | Product | `knowledge-sdk` |
-| SDK version | `18.0.0` |
+| SDK version | `18.1.0` |
 | Baseline extraction revision | `8dba780` |
 | Updated | `2026-10-25` |
 | Runtime | Ruby 2.6+ |

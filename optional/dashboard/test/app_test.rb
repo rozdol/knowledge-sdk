@@ -9,6 +9,39 @@ require "net/http"
 require "timeout"
 
 class DashboardAppTest < Minitest::Test
+  def test_expired_session_discards_completed_read
+    with_app do |root, app, secret, _, advance|
+      create_base_entities(root)
+      cookie, = login(app, secret)
+      original = app.method(:search)
+      app.define_singleton_method(:search) do |*args|
+        original.call(*args).tap { advance.call(1801) }
+      end
+      result = request(app, "GET", "/api/v1/search?q=Ada", cookie: cookie)
+      assert_equal 401, result.status
+      refute_includes result.body, "Ada"
+    end
+  end
+
+  def test_pending_storage_denies_authenticated_cached_reads
+    with_app do |root, app, secret, _settings, _time|
+      create_base_entities(root)
+      cookie, = login(app, secret)
+      path = "/api/v1/search?q=Ada"
+      assert_equal 200, request(app, "GET", path, cookie: cookie).status
+      marker = KnowledgeSDK::StorageGate.marker(Pathname.new(root))
+      marker.binwrite("pending")
+      assert_equal 401, request(app, "GET", path).status
+      [path, "/api/v1/dashboard/availability", "/api/v1/dashboard/overview"].each do |route|
+        result = request(app, "GET", route, cookie: cookie)
+        assert_equal 503, result.status
+        refute_includes result.body, "Ada"
+      end
+      marker.delete
+      assert_equal 200, request(app, "GET", path, cookie: cookie).status
+    end
+  end
+
   def test_packaged_shell_and_hashed_asset_boundary
     with_app do |_root, app, _secret, _settings, _time|
       assets = []

@@ -53,6 +53,39 @@ class TransactionTest < Minitest::Test
     end
   end
 
+  def test_rechecks_pending_files_and_only_reverts_applied_writes
+    with_vault do |root|
+      first = File.join(root, "a")
+      second = File.join(root, "b")
+      File.write(second, "before")
+      edit = ->(_, n) { File.write(second, "external") if n == 1 }
+      transaction = KnowledgeGraph::Transaction.new(vault_root: root, after_apply: edit)
+      transaction.write("a", "new").write("b", "new")
+      assert_raises(KnowledgeGraph::TransactionError) { transaction.commit }
+      assert_equal :rolled_back, transaction.state
+      assert_equal "external", File.read(second)
+      refute File.exist?(first)
+    end
+  end
+
+  def test_preserves_an_external_edit_even_during_rollback
+    with_vault do |root|
+      edit = lambda do |path, n|
+        next unless n == 2
+
+        File.write(File.join(root, path), "external")
+        raise "disk error"
+      end
+      transaction = KnowledgeGraph::Transaction.new(vault_root: root, after_apply: edit)
+      transaction.write("a", "new").write("b", "new")
+      assert_raises(KnowledgeGraph::TransactionError) { transaction.commit }
+      assert_equal :rollback_failed, transaction.state
+      assert_raises(KnowledgeGraph::TransactionError) { transaction.rollback }
+      assert_equal "external", File.read(File.join(root, "b"))
+      refute File.exist?(File.join(root, "a"))
+    end
+  end
+
   def test_rejects_paths_outside_the_vault
     with_vault do |root|
       transaction = KnowledgeGraph::Transaction.new(vault_root: root)

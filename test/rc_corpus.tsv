@@ -1,0 +1,36 @@
+ru	name	Марк Левин	Марк Левин режиссёр	Марк Левинсон врач
+ru	name	Анна Белова	Анна Белова скрипка	Нина Белова скрипка
+ru	name	Тихая гавань	Кафе Тихая гавань	Тихая роща кафе
+en	name	Alan Stone	Alan Stone editor	Alan Stones musician
+en	name	Olive Street	Olive Street bakery	Olive Road bakery
+en	name	Maria Bell	Maria Bell dentist	Maria Bella vet
+el	name	Νίκος Χατζής	Νίκος Χατζής μαθητής	Νικόλας Χατζής δάσκαλος
+el	name	Ελένη Μάρκου	Ελένη Μάρκου οδηγός	Ελένη Σάββα οδηγός
+el	name	Λευκό Σπίτι	Λευκό Σπίτι εστιατόριο	Λευκό Βουνό ταβέρνα
+ru	typo	электричкка	утренняя электричка	утренняя зарядка
+ru	typo	библотека	библиотека города	кинотека города
+ru	typo	географя	география острова	геология острова
+en	typo	watrfall	waterfall trail	waterfront trail
+en	typo	restaurent	restaurant opening	restoration opening
+en	typo	orcestra	orchestra concert	opera concert
+el	typo	παραλίια	άμμος στην παραλία	άμμος στο ποτάμι
+el	typo	αεροδρόμο	αεροδρόμιο Λάρνακας	δρόμος Λάρνακας
+el	typo	θάλασα	βαθιά θάλασσα	βαθιά λίμνη
+ru	para	как доехать на работу	маршрут до офиса	на выходных рыбалка
+ru	para	поездка за город	путешествие в деревню	счёт за свет
+ru	para	деньги в банке	средства клиента	в саду цветут розы
+en	para	house for lease	apartment to rent	table for dinner
+en	para	bug in code	software defect	picnic in summer
+en	para	missing luggage	lost suitcase	found wallet
+el	para	ταξίδι με πλοίο	ακτοπλοϊκή διαδρομή	βόλτα με ποδήλατο
+el	para	βραδινό φαγητό	δείπνο	πρωινό
+el	para	επισκευή αυτοκινήτου	συνεργείο οχημάτων	πώληση οχημάτων
+ru	cross	встреча на завтра	meeting tomorrow	на берегу реки
+ru	cross	книга о море	ocean book	статья о погоде
+ru	cross	красный автобус	κόκκινο λεωφορείο	μπλε τρένο
+en	cross	flight in summer	летом рейс	trip in winter
+en	cross	fix a vehicle	починить машину	a new bicycle
+en	cross	school playground	σχολική αυλή	αίθουσα μουσικής
+el	cross	ζεστό ψωμί	свежий горячий хлеб	холодный суп
+el	cross	νυχτερινή βάρδια	night shift	day shift
+el	cross	χάρτης της πόλης	карта города	ταξίδι της ομάδας

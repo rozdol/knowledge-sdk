@@ -26,7 +26,13 @@ Dir.mktmpdir("kg-dashboard-p7-installed-") do |operator|
     template_id: template.id, template_version: template.version, template_digest: template.digest)
   writer.insert("installed_samples", { test_date: "2026-10-25", observed_at: now.iso8601, analyte: "Synthetic assay", marker: "Synthetic assay", value: 12, unit: "mg/dL" })
   config = File.join(operator, "settings.json")
-  File.write(config, JSON.generate(version: 1, permissions: %w[graph:read capture:read intelligence:read activity:read health:read dataset:read]), mode: "w", perm: 0o600)
+  indexed = ENV["KG_TEST_INDEXED"] == "1"
+  if indexed
+    graph.execute(KnowledgeGraph::CreateCapture.new(kind: "idea", title: "Installed Capture", body: "Synthetic body",
+      source: "test", captured_at: now.iso8601))
+    KnowledgeSDK::GraphIndex.new(vault_root: root).build
+  end
+  File.write(config, JSON.generate(version: 1, graph_reads: indexed ? "indexed" : "direct", permissions: %w[graph:read capture:read intelligence:read activity:read health:read dataset:read]), mode: "w", perm: 0o600)
   secret = SecureRandom.urlsafe_base64(32)
   secret_file = File.join(operator, "secret")
   File.write(secret_file, secret, mode: "w", perm: 0o600)
@@ -64,6 +70,10 @@ Dir.mktmpdir("kg-dashboard-p7-installed-") do |operator|
     routes.each do |route|
       response = http.get(route, cookie)
       raise "installed route failed: #{route}" unless response.code == "200" && response["cache-control"] == "no-store"
+      if indexed && %w[/api/v1/contacts /api/v1/captures].include?(route)
+        data = JSON.parse(response.body)
+        raise "missing indexed data" unless data["status"] == "ok" && data.dig("data", "items").size == 1
+      end
       raise "path/secret leak" if response.body.include?(root) || response.body.include?(secret)
     end
     assets = []

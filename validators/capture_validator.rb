@@ -31,10 +31,10 @@ module KnowledgeCaptureValidator
 
   def validate(root)
     vault = Pathname.new(root).expand_path
-    Dir.glob(vault.join("Captures/**/*.md").to_s).sort.each_with_object([]) do |filename, errors|
-      path = Pathname.new(filename)
-      relative = path.relative_path_from(vault).to_s
-      content = path.read(encoding: "UTF-8")
+    vault_prefix = File.join(vault.to_s, "")
+    Dir.glob("Captures/**/*.md", base: vault.to_s).sort.each_with_object([]) do |relative, errors|
+      filename = vault_prefix + relative
+      content = File.read(filename, encoding: "UTF-8")
       match = content.match(/\A---\s*\r?\n(.*?)\r?\n---\s*(?:\r?\n|\z)/m)
       unless match
         errors << "#{relative}: Capture requires closed YAML frontmatter"
@@ -46,7 +46,10 @@ module KnowledgeCaptureValidator
         next
       end
       data = data.transform_keys(&:to_s)
-      body = content[match.end(0)..-1].to_s
+      # Only valid capture mappings are skipped by the CRM canonical pass.
+      # Keep the byte fingerprint in this validator invocation alone.
+      yield relative, content if block_given? && data["type"] == "capture" && content.start_with?("---\n", "---\r\n")
+      body = match.post_match
       REQUIRED.each do |field|
         value = data[field]
         present = data.key?(field) && !value.nil? && (!value.is_a?(String) || !value.strip.empty?)
@@ -62,7 +65,7 @@ module KnowledgeCaptureValidator
       errors << "#{relative}: Capture id and capture_id must match" unless data["id"].to_s == capture_id
       prefix, suffix = capture_id.split("_", 2)
       errors << "#{relative}: invalid immutable Capture ID" unless prefix == "capture" && suffix&.match?(ULID)
-      errors << "#{relative}: filename must equal immutable Capture ID" unless path.basename(".md").to_s == capture_id
+      errors << "#{relative}: filename must equal immutable Capture ID" unless File.basename(relative, ".md") == capture_id
       errors << "#{relative}: type must be capture" unless data["type"] == "capture"
       unless [1, 2].include?(data["schema_version"])
         errors << "#{relative}: Capture schema_version must be 1 or 2"

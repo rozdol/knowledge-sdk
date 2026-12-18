@@ -29,7 +29,7 @@ export class API {
     outside?.addEventListener('abort', abort, { once: true });
     if (outside?.aborted) controller.abort();
     let timedOut = false;
-    const timer = setTimeout(() => { timedOut = true; controller.abort(); }, (path.startsWith('/api/v1/finance/') || path.startsWith('/api/v1/health/')) ? 32000 : 12000);
+    const timer = setTimeout(() => { timedOut = true; controller.abort(); }, (path.startsWith('/api/v1/finance/') || path.startsWith('/api/v1/health/') || path.startsWith('/api/v1/contacts') || path.startsWith('/api/v1/captures')) ? 32000 : 12000);
     const headers = { Accept: 'application/json' };
     if (poll) headers['X-Dashboard-Poll'] = '1';
     if (method === 'POST') { headers['Content-Type'] = 'application/json'; headers['X-CSRF-Token'] = this.csrf || ''; }
@@ -122,7 +122,8 @@ export class RefreshLoop {
     if (!this.running || !this.active() || document.hidden) return;
     const generation = this.generation;
     const controller = new AbortController(); this.controller = controller;
-    const timer = setTimeout(() => controller.abort(), 12000);
+    const graph = [...this.api.watched.values()].some(({ target }) => /^\/api\/v1\/(contacts|captures)/.test(target));
+    const timer = setTimeout(() => controller.abort(), graph ? 32000 : 12000);
     try {
       const changed = await this.api.poll(controller.signal, () => this.running && this.active() && !document.hidden);
       if (generation !== this.generation || !this.running) return;

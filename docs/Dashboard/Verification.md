@@ -162,3 +162,22 @@ Five warmup rounds run at the measured concurrency, explicitly reported as 5 or
 allocation before RSS growth measurement. The 30 measured samples, all latency/
 response/memory thresholds and workload/history are unchanged. Sequential warmups
 in earlier diagnostic runs did not establish that concurrent baseline.
+
+## P2.3 usefulness check
+
+Run with the optional dependencies installed. The synthetic performance script constructs
+the existing stress profile once and publishes a generation outside the timed requests.
+The final two arguments select concurrent sessions and the fixture profile. Each worker
+checks visible items. A bounded refusal fails this test. Each JSON line contains timing,
+peak process RSS, selected Ruby file calls and traced SQLite statements. Aggregate calls
+across a concurrent wave because overlapping verification is shared.
+
+```sh
+ruby test/dashboard_parity.rb
+ruby -Ilib -Ioptional/dashboard/lib optional/dashboard/test/performance/indexed.rb 5 4 stress
+ruby -Ilib -Ioptional/dashboard/lib optional/dashboard/test/performance/indexed.rb 5 1 stress
+KG_TEST_INDEXED=1 npm --prefix optional/dashboard test -- dashboard.spec.mjs -g 'P3 contact|P3 Capture'
+```
+
+Set KG_BASELINE to the clean v18 checkout before parity testing. Use KG_TEST_INDEXED=1
+with installed_smoke.rb for an authenticated installed-package check.

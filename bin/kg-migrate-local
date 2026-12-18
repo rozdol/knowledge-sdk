@@ -1,0 +1,27 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require_relative "../lib/knowledge_graph"
+
+usage = <<~TEXT
+  kg-migrate-local [--check | --rollback] [--vault] PATH
+  Offline local Dataset v3 copy only. Close Obsidian, SDK and sync first.
+  Creates a private, unencrypted backup under ~/.knowledge-sdk/local-migrations/.
+TEXT
+if [%w[--help], %w[-h]].include?(ARGV)
+  puts usage
+  exit 0
+end
+action = { "--check" => :check, "--rollback" => :rollback }[ARGV.first]
+ARGV.shift if action
+ARGV.shift if ARGV.first == "--vault"
+abort usage unless ARGV.length == 1 && !ARGV.first.start_with?("-") && !ARGV.first.strip.empty?
+
+begin
+  migration = KnowledgeSDK::LocalMigration.new(vault_root: ARGV.first)
+  puts JSON.pretty_generate(migration.run(action || :apply))
+rescue KnowledgeSDK::Error => error
+  abort "STOP: #{error.message}"
+rescue StandardError, LoadError => error
+  abort "STOP: #{error.class}. Check local storage, dependencies and permissions. Keep all backups."
+end

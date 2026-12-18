@@ -33,6 +33,35 @@ module KnowledgeGraph
       command = @argv.shift
       return print_help(parser) unless command
 
+      if %w[init attach detach version dashboard id vault storage help --help -h].include?(command)
+        dispatch_command(command)
+      else
+        KnowledgeSDK::StorageGate.read(vault_root) { dispatch_command(command) }
+      end
+    rescue OptionParser::ParseError, JSON::ParserError, InvalidIntent, KnowledgeSDK::Error => error
+      @err.puts(JSON.generate(error: error.message))
+      2
+    rescue KnowledgeGraph::Error => error
+      @err.puts(JSON.generate(error: error.message, error_class: error.class.name))
+      1
+    rescue KnowledgeExtraction::Error => error
+      @err.puts(JSON.generate(error: error.message, error_class: error.class.name))
+      1
+    rescue KnowledgeOrchestration::Error => error
+      @err.puts(JSON.generate(error: error.message, error_class: error.class.name))
+      1
+    rescue StructuredDataset::Error => error
+      @err.puts(JSON.generate(error: error.message, error_class: error.class.name))
+      1
+    rescue KnowledgeAnalysis::Error => error
+      @err.puts(JSON.generate(error: error.message, error_class: error.class.name))
+      1
+    rescue KnowledgeCapture::Error => error
+      @err.puts(JSON.generate(error: error.message, error_class: error.class.name))
+      1
+    end
+
+    def dispatch_command(command)
       case command
       when "init" then init_command
       when "attach" then attach_command
@@ -48,6 +77,8 @@ module KnowledgeGraph
       when "validate" then validate_command
       when "doctor" then doctor_command
       when "graph" then graph_command
+      when "storage" then storage_command
+      when "index" then index_command
       when "stats" then stats_command
       when "search" then search_command
       when "inbox" then capture_cli(["list", "--status", "inbox"] + @argv).run
@@ -103,28 +134,8 @@ module KnowledgeGraph
       else
         raise InvalidIntent, "unknown command #{command.inspect}"
       end
-    rescue OptionParser::ParseError, JSON::ParserError, InvalidIntent, KnowledgeSDK::Error => error
-      @err.puts(JSON.generate(error: error.message))
-      2
-    rescue KnowledgeGraph::Error => error
-      @err.puts(JSON.generate(error: error.message, error_class: error.class.name))
-      1
-    rescue KnowledgeExtraction::Error => error
-      @err.puts(JSON.generate(error: error.message, error_class: error.class.name))
-      1
-    rescue KnowledgeOrchestration::Error => error
-      @err.puts(JSON.generate(error: error.message, error_class: error.class.name))
-      1
-    rescue StructuredDataset::Error => error
-      @err.puts(JSON.generate(error: error.message, error_class: error.class.name))
-      1
-    rescue KnowledgeAnalysis::Error => error
-      @err.puts(JSON.generate(error: error.message, error_class: error.class.name))
-      1
-    rescue KnowledgeCapture::Error => error
-      @err.puts(JSON.generate(error: error.message, error_class: error.class.name))
-      1
     end
+    private :dispatch_command
 
     private
 
@@ -307,6 +318,36 @@ module KnowledgeGraph
       status.success? && dataset_status.fetch(:status) == "ok" ? 0 : 1
     end
 
+    def index_command
+      unless @argv.size == 1 && %w[build status verify rebuild sync rollback].include?(@argv.first)
+        raise InvalidIntent, "usage: kg index build | status | verify | rebuild | sync | rollback"
+      end
+      report = KnowledgeSDK::GraphIndex.new(vault_root: vault_root).public_send(@argv.first)
+      emit_json(report)
+      report["status"] == "ok" ? 0 : 1
+    end
+
+    def storage_command
+      storage = KnowledgeSDK::Storage.new(vault_root: vault_root)
+      operation, path, checksum = @argv
+      report = case @argv
+               when ["status"] then storage.status
+               when ["plan"] then storage.plan
+               else
+                 if @argv.size == 3 && %w[backup verify].include?(operation) && /\A[a-f0-9]{64}\z/.match?(checksum)
+                   storage.public_send(operation, path, expected: checksum)
+                 elsif @argv.size == 5 && operation == "apply"
+                   storage.apply(path, expected: checksum, backup: @argv[3], manifest: @argv[4])
+                 elsif @argv.size == 2 && %w[recover rollback].include?(operation)
+                   storage.public_send(operation, path)
+                 else
+                   raise InvalidIntent, "usage: kg storage status | plan | backup DIR PLAN_SHA256 | verify DIR MANIFEST_SHA256 | apply STATE PLAN_SHA256 BACKUP MANIFEST_SHA256 | recover STATE | rollback STATE"
+                 end
+               end
+      emit_json(report)
+      report["status"] == "ok" ? 0 : 1
+    end
+
     def stats_command
       counts = Hash.new(0)
       statuses = Hash.new(0)
@@ -363,9 +404,23 @@ module KnowledgeGraph
 
     def graph_command
       reference = @argv.shift
-      entity = reference && repository.resolve(reference)
+      response = if reference
+                   KnowledgeSDK::IndexReads.run(vault_root, :neighbors) do |reader|
+                     graph_edges(reference, reader)
+                   end
+                 else
+                   graph_edges(nil, nil)
+                 end
+      emit_json(response)
+      0
+    end
+
+    def graph_edges(reference, reader)
+      repo = reader ? reader.repository : repository
+      entity = reference && repo.resolve(reference)
       edges = []
-      repository.each_record do |record|
+      records = reader ? reader.neighbors(entity.id).map { |id| repo.find(id) }.sort_by(&:relative_path) : repo.enum_for(:each_record)
+      records.each do |record|
         next unless record.type == "relationship" && record.data["relationship_status"] == "asserted"
 
         data = record.data
@@ -384,8 +439,7 @@ module KnowledgeGraph
           object_id: data["object_id"]
         }
       end
-      emit_json(entity_id: entity&.id, edges: edges)
-      0
+      { entity_id: entity&.id, edges: edges }
     end
 
     def replay_command
@@ -519,7 +573,8 @@ module KnowledgeGraph
     def print_help(option_parser)
       @out.puts(option_parser)
       @out.puts("SDK: init, attach, detach, upgrade, migrate, version, id, vault, plugin")
-      @out.puts("Knowledge: execute, validate, doctor, graph, stats, search, analyze, replay, inbox, capture, finance, dataset, activity, chat, observe, extract, proposal, intelligence, goal, plan, gateway, events, workflow, scheduler, notifications, cache")
+      @out.puts("Index: kg index build | status | verify | rebuild | sync | rollback")
+      @out.puts("Knowledge: execute, validate, doctor, storage, index, graph, stats, search, analyze, replay, inbox, capture, finance, dataset, activity, chat, observe, extract, proposal, intelligence, goal, plan, gateway, events, workflow, scheduler, notifications, cache")
       0
     end
   end

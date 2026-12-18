@@ -27,10 +27,14 @@ WIKILINK = /\A\[\[([^\]|#]+)(?:#[^\]|]+)?(?:\|[^\]]+)?\]\]\z/
 
 errors = []
 warnings = []
-errors.concat(KnowledgeCaptureValidator.validate(ROOT))
+require "digest"
+capture_bytes = {}
+errors.concat(KnowledgeCaptureValidator.validate(ROOT) do |relative, content|
+  capture_bytes[relative] = Digest::SHA256.digest(content)
+end)
 
-def frontmatter(path, errors)
-  content = File.read(path.to_s, encoding: "UTF-8")
+def frontmatter(path, errors, cache = nil, content = nil)
+  content ||= File.read(path.to_s, encoding: "UTF-8")
   return nil unless content.start_with?("---\n", "---\r\n")
 
   match = content.match(/\A---\s*\r?\n(.*?)\r?\n---\s*(?:\r?\n|\z)/m)
@@ -39,7 +43,14 @@ def frontmatter(path, errors)
     return nil
   end
 
-  data = YAML.safe_load(match[1], permitted_classes: [Date, Time], aliases: false)
+  yaml = match[1]
+  return cache.parse(yaml) { parse_mapping(yaml, path, errors) } if cache
+
+  parse_mapping(yaml, path, errors)
+end
+
+def parse_mapping(yaml, path, errors)
+  data = YAML.safe_load(yaml, permitted_classes: [Date, Time], aliases: false)
   unless data.is_a?(Hash)
     errors << "#{path.relative_path_from(ROOT)}: frontmatter must be a mapping"
     return nil
@@ -75,8 +86,8 @@ def values_with_links(data)
 end
 
 def schema_files(relative_glob, errors)
-  Dir.glob(ROOT.join(relative_glob).to_s).sort.map do |filename|
-    path = Pathname.new(filename)
+  Dir.glob(relative_glob, base: ROOT.to_s).sort.map do |filename|
+    path = ROOT.join(filename)
     data = frontmatter(path, errors)
     [path, data] if data
   end.compact
@@ -103,16 +114,22 @@ schema_files("_System/Relationship Types/*.md", errors).each do |path, data|
 end
 
 excluded_prefixes = [".git/", ".obsidian/", "_System/Templates/", "_System/Schema/", "_System/Relationship Types/"]
-markdown_paths = Dir.glob(ROOT.join("**/*.md").to_s, File::FNM_DOTMATCH).sort.map { |name| Pathname.new(name) }
+packed = defined?(CRM_NOTES) ? CRM_NOTES : {}
+markdown_paths = Dir.glob("**/*.md", File::FNM_DOTMATCH, base: ROOT.to_s)
+abort "ambiguous candidate" unless (markdown_paths & packed.keys).empty?
+markdown_paths.concat(packed.keys).sort!
 notes = {}
 canonical = []
 
-markdown_paths.each do |path|
-  relative = path.relative_path_from(ROOT).to_s
-  notes[relative.sub(/\.md\z/, "")] = path
+markdown_paths.each do |relative|
+  notes[relative.sub(/\.md\z/, "")] = true
   next if excluded_prefixes.any? { |prefix| relative.start_with?(prefix) }
 
-  data = frontmatter(path, errors)
+  path = ROOT.join(relative)
+  # Still register the note above and run every global check below.
+  next if capture_bytes.key?(relative) && Digest::SHA256.file(path.to_s).digest == capture_bytes[relative]
+
+  data = frontmatter(path, errors, defined?(CRM_CACHE) && CRM_CACHE, packed[relative])
   next unless data
 
   type = data["type"]
@@ -334,15 +351,16 @@ self_notes = canonical.count { |_p, _r, data, _s| data["type"] == "person" && da
 warnings << "No active Person has is_self: true" if self_notes.zero?
 errors << "More than one active Person has is_self: true" if self_notes > 1
 
-Dir.glob(ROOT.join("**/*.icloud").to_s).each do |path|
-  errors << "#{Pathname.new(path).relative_path_from(ROOT)}: unmaterialized iCloud placeholder"
+Dir.glob("**/*.icloud", base: ROOT.to_s).each do |path|
+  errors << "#{path}: unmaterialized iCloud placeholder"
 end
-Dir.glob(ROOT.join("**/*conflicted copy*").to_s, File::FNM_CASEFOLD).each do |path|
-  errors << "#{Pathname.new(path).relative_path_from(ROOT)}: sync conflict copy"
+Dir.glob("**/*conflicted copy*", File::FNM_CASEFOLD, base: ROOT.to_s).each do |path|
+  errors << "#{path}: sync conflict copy"
 end
 
 warnings.each { |warning| warn "WARN: #{warning}" }
 if errors.empty?
+  CRM_CACHE.publish if defined?(CRM_CACHE) && CRM_CACHE
   puts "OK: #{canonical.length} canonical notes, #{schemas.length} entity schemas, #{relationship_types.length} predicates"
   exit 0
 end

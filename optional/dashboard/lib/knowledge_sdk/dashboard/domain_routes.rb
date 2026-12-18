@@ -102,6 +102,7 @@ module KnowledgeSDK
         capability_version = nil
         operational = selector.start_with?("kg.orchestration.") || selector == "kg.notifications.list"
         seconds = operational ? 10 : selector == "kg.health.lab_series" || (finance && selector != "kg.finance.scopes") ? 30 : selector.match?(/\.(?:get|top|relations)\z/) ? 10 : 5
+        seconds = 30 if @settings.indexed_config && selector.start_with?("kg.contacts.", "kg.captures.")
         @bridge.with_read_scope do
           Timeout.timeout(seconds) do
             2.times do

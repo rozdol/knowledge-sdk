@@ -72,11 +72,17 @@ module KnowledgeIntelligence
       new(nodes: people, edges: edges)
     end
 
-    def self.knowledge(snapshot, as_of: Date.today)
-      records = snapshot.records.reject { |record| %w[relationship interaction introduction].include?(record.type) }
+    def self.knowledge(snapshot, as_of: Date.today, relationships: nil)
+      candidates = if relationships
+                     endpoints = relationships.flat_map { |edge| [edge["subject_id"], edge["object_id"]] }.uniq
+                     endpoints.map { |id| snapshot.record(id) }.compact.select(&:active?)
+                   else
+                     snapshot.records
+                   end
+      records = candidates.reject { |record| %w[relationship interaction introduction].include?(record.type) }
       nodes = records.map(&:id)
       node_set = nodes.to_h { |id| [id, true] }
-      edges = snapshot.relationships(as_of: as_of).map do |record|
+      edges = (relationships || snapshot.relationships(as_of: as_of)).map do |record|
         next unless node_set[record["subject_id"]] && node_set[record["object_id"]]
 
         { id: record.id, source: record["subject_id"], target: record["object_id"],

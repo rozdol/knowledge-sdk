@@ -35,6 +35,8 @@ module KnowledgeSDK
           path, method = env.fetch("PATH_INFO", ""), env.fetch("REQUEST_METHOD", "")
           route = known_route(path)
           response = dispatch(env, path, method, request_id)
+        rescue StorageGate::Unavailable
+          response = json(503, envelope(request_id, "unavailable", limitation: "storage_recovery_required"))
         rescue HTTPError => error
           response = json(error.status, error.status == 200 ? envelope(request_id, "unavailable", limitation: "not_available") : envelope(request_id, "error", error: error.code))
           response[1]["retry-after"] = "60" if error.status == 429
@@ -120,24 +122,33 @@ module KnowledgeSDK
         @sessions.throttle!("data:#{session[:id]}", 120)
         @sessions.throttle!("data:global", 240)
         @sessions.touch(session) unless env["HTTP_X_DASHBOARD_POLL"] == "1"
-        response = admit do
-          case path
-          when "/api/v1/search" then search(env, session, request_id)
-          when "/api/v1/dashboard/overview" then overview(env, session, request_id)
-          when "/api/v1/dashboard/availability"
-            parameters(env, [])
-            result = invoke("kg.dashboard.availability", {}, session)
-            json(200, envelope(request_id, "ok", data: result.payload))
-          else
-            if domain_template(path)
-              domain_read(env, session, request_id)
-            else
+        response = StorageGate.read(@settings.vault) do
+          admit do
+            case path
+            when "/api/v1/search" then search(env, session, request_id)
+            when "/api/v1/dashboard/overview" then overview(env, session, request_id)
+            when "/api/v1/dashboard/availability"
               parameters(env, [])
-              owned_job(path, session, request_id)
+              result = invoke("kg.dashboard.availability", {}, session)
+              json(200, envelope(request_id, "ok", data: result.payload))
+            else
+              if domain_template(path)
+                domain_read(env, session, request_id)
+              else
+                parameters(env, [])
+                owned_job(path, session, request_id)
+              end
             end
           end
         end
         current = @sessions.fetch(session[:id])
+        unless current && current[:authenticated] && current[:agent].id == session[:agent].id
+          # In-flight requests can create cursors after the revoke callback.
+          @bridge.gateway.jobs.remove_agent(session[:agent].id)
+          @cursors.remove_agent(session[:agent].id)
+          @bridge.gateway.clear_read_sources
+          raise HTTPError.new(401, "authentication_required")
+        end
         response[1]["set-cookie"] = cookie(current[:id], [(@sessions.expires_at(current) - @clock.call).to_i, 0].max) if current
         response[1]["x-dashboard-session-expires-at"] = @sessions.expires_at(current).getutc.iso8601 if current
         response

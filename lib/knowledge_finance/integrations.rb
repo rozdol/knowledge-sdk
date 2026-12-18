@@ -3,15 +3,15 @@
 module KnowledgeFinance
   module EntityPolicy
     def create(intent, context)
-      Catalog.new(vault_root: @vault_root).validate_record!(intent.entity_type, intent.attributes.transform_keys(&:to_s))
+      Catalog.new(vault_root: @vault_root, transaction: context.transaction).validate_record!(intent.entity_type, intent.attributes.transform_keys(&:to_s))
       super
     rescue InvalidFinance => error
       raise KnowledgeGraph::InvalidIntent, error.message
     end
 
     def update(intent, context)
-      record = repository.resolve(intent.entity_id)
-      Catalog.new(vault_root: @vault_root).validate_record!(record.type, record.data.merge(intent.changes.transform_keys(&:to_s)), previous: record.data)
+      record = repository(context).resolve(intent.entity_id)
+      Catalog.new(vault_root: @vault_root, transaction: context.transaction).validate_record!(record.type, record.data.merge(intent.changes.transform_keys(&:to_s)), previous: record.data)
       super
     rescue InvalidFinance => error
       raise KnowledgeGraph::InvalidIntent, error.message
@@ -20,7 +20,8 @@ module KnowledgeFinance
 
   module IdentityPolicy
     def merge(intent, context)
-      records = [repository.resolve(intent.primary_id), repository.resolve(intent.secondary_id)]
+      snapshot = repository(context)
+      records = [snapshot.resolve(intent.primary_id), snapshot.resolve(intent.secondary_id)]
       raise KnowledgeGraph::ApprovalRequired, "financial identities cannot be merged; reconcile exact identifiers explicitly" if records.any? { |r| r.type.start_with?("financial_") }
       super
     end

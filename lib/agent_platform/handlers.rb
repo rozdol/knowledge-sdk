@@ -25,12 +25,13 @@ module AgentPlatform
 
     def register_capture_handlers(registry, services)
       registry.register("kg.captures.search") do |arguments, context|
+        view = ReadViews.new(services, context)
         result = services.capture_search(context).query(
           arguments.fetch("query"), limit: arguments.fetch("limit", 25),
           include_ids: arguments.fetch("include_ids", false),
           include_restricted: context.agent.permits?("capture:restricted"),
           status: arguments["status"], kind: arguments["kind"]
-        )
+        ) { |capture| view.project_conversation(capture) }
         HandlerResult.new(
           payload: result, why: result.fetch("explanation"),
           confidence: result.fetch("matches").empty? ? 0.0 : 1.0,

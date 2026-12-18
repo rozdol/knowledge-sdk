@@ -6,7 +6,7 @@ module KnowledgeSDK
       PERMISSIONS = %w[graph:read capture:read intelligence:read graph:private graph:restricted
                        capture:restricted dataset:read dataset:restricted finance:read finance:restricted
                        activity:read health:read orchestration:read notification:read].freeze
-      attr_reader :vault, :timezone, :secret_digest, :port, :permissions, :display_label, :dataset_path, :schedule_config, :execution_timezone
+      attr_reader :indexed_config, :vault, :timezone, :secret_digest, :port, :permissions, :display_label, :dataset_path, :schedule_config, :execution_timezone
 
       def initialize(vault:, timezone:, secret_file:, port: 8765, settings_file: nil,
                      config_path: KnowledgeSDK.config_path, dataset_path: nil)
@@ -24,10 +24,13 @@ module KnowledgeSDK
         end
         @secret_digest = Digest::SHA256.digest(secret).freeze
         values = settings_file ? JSON.parse(operator_file(settings_file)) : {}
-        keys = %w[version permissions display_label schedule_config execution_timezone]
+        keys = %w[version permissions display_label schedule_config execution_timezone graph_reads]
         unless values.is_a?(Hash) && (values.keys - keys).empty? && values.fetch("version", 1) == 1
           raise ConfigurationError, "unsupported dashboard settings"
         end
+        mode = values.fetch("graph_reads", "direct")
+        raise ConfigurationError, "unsupported graph reads" unless %w[direct indexed].include?(mode)
+        @indexed_config = File.expand_path(config_path).freeze if mode == "indexed"
         grants = values.fetch("permissions", %w[graph:read capture:read intelligence:read])
         unless grants.is_a?(Array) && (grants - PERMISSIONS).empty?
           raise ConfigurationError, "unsupported dashboard permissions"

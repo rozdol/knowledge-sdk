@@ -14,12 +14,16 @@ module AgentPlatform
 
     def initialize(services, context)
       @services, @context, @agent = services, context, context.agent
+      @indexed = nil
     end
 
     def call(operation, arguments)
       @args = arguments
       if operation == :activity && !@agent.permits?("graph:read") && !@agent.permits?("capture:read")
         return unavailable("not_available")
+      end
+      if @services.indexed_config && %i[contacts top contact relations captures capture].include?(operation)
+        return indexed_read(operation)
       end
       return unavailable("source_bound_reached") unless within_read_budget?(activity: operation == :activity)
       @date = @services.parse_date(arguments["as_of"])
@@ -44,23 +48,42 @@ module AgentPlatform
 
     private
 
+    def indexed_read(operation)
+      @date = @services.parse_date(@args["as_of"])
+      @indexed = @services.indexed_input(@context, operation, @args)
+      @raw_snapshot = @indexed.graph
+      begin
+        # The HTTP version probe and first page have identical selectors.
+        # Reuse only within this transport, under the same policy and source.
+        key = [:indexed_page, @indexed, operation, @date, Value.canonical_json(@args)]
+        @services.reuse_read_input(@context, key) { send(operation) }
+      ensure
+        @services.verify_index(@indexed)
+      end
+    rescue KnowledgeSDK::GraphIndex::Error
+      unavailable("not_available")
+    end
+
+    def project_visible(source, tag: "graph", &block)
+      return yield if @indexed
+      @services.visible_snapshot(@context, source, tag: tag, &block)
+    end
+
     def within_read_budget?(activity: false)
       root = @services.vault_root
       # Bound the sources this reader actually consumes. Graph/domain reads do
       # not load proposal payloads, Engine receipts or operational history.
       version = @services.read_source_version(@context)
       paths = version ? [] : Dir.glob(File.join(root, "**/*.md"))
-      if activity
-        runtime = File.join(root, KnowledgeSDK::RUNTIME_PATH)
-        paths.concat([File.join(runtime, "audit.jsonl"),
-          File.join(runtime, "orchestration", "events.jsonl")].select { |path| File.file?(path) })
-        %w[proposals approvals submissions].each do |folder|
-          paths.concat(Dir.glob(File.join(runtime, "extraction", folder, "proposal_*.json")))
-        end
-      end
-      paths.length + (version ? version.files : 0) <= 50_000 && paths.sum { |path| File.size(path) } + (version ? version.bytes : 0) <= 32 * 1024 * 1024
-    rescue SystemCallError, InvalidArguments
+      files, bytes = activity ? activity_runtime.activity_usage : [0, 0]
+      paths.length + files + (version ? version.files : 0) <= 50_000 &&
+        paths.sum { |path| File.size(path) } + bytes + (version ? version.bytes : 0) <= 32 * 1024 * 1024
+    rescue SystemCallError, InvalidArguments, KnowledgeSDK::Runtime::Error
       false
+    end
+
+    def activity_runtime
+      @activity_runtime ||= KnowledgeSDK::Runtime.reader(@services.vault_root)
     end
 
     def raw_snapshot
@@ -73,7 +96,7 @@ module AgentPlatform
 
     def snapshot
       return @snapshot if @snapshot
-      @snapshot = @services.visible_snapshot(@context, raw_snapshot) do
+      @snapshot = project_visible(raw_snapshot) do
         candidates = raw_snapshot.records(active_only: false).select { |record| visible?(record) }
         # Remove structural records with any hidden/missing endpoint before deriving
         # interactions, graph paths or scores. Iterate for structural dependencies.
@@ -192,6 +215,10 @@ module AgentPlatform
     def top
       return unavailable("contact_schema_unsupported") unless supported_contacts?
       items = people.reject { |person| person.id == snapshot.self_id }.each_with_object([]) do |person, ranked|
+        # Both interaction-v1 features require a visible interaction involving
+        # this participant. Avoid building empty feature values and evidence.
+        next if @indexed && snapshot.interactions_for(person.id).empty?
+
         signals = ranking(person)
         ranked << entity(person).merge("interaction" => signals) if signals["score"]
       end
@@ -202,14 +229,28 @@ module AgentPlatform
     end
 
     def relations
-      root = require_contact
       depth = @args.fetch("depth", 1)
-      graph = KnowledgeIntelligence::Projection.knowledge(snapshot, as_of: @date)
+      if @indexed
+        return relation_page(require_contact, depth, KnowledgeIntelligence::Projection.knowledge(snapshot, as_of: @date), nil)
+      end
+      KnowledgeSDK::IndexReads.run(@services.vault_root, :relations) do |reader|
+        root = require_contact
+        graph = KnowledgeIntelligence::Projection.knowledge(snapshot, as_of: @date) unless reader
+        relation_page(root, depth, graph, reader)
+      end
+    end
+
+    def relation_page(root, depth, graph, reader)
       distances, edges, frontier = { root.id => 0 }, {}, [root.id]
       bounded = false
       depth.times do |level|
         following = []
         frontier.sort.each do |id|
+          if reader
+            ids = reader.neighbors(id).to_set
+            edges_for_node = snapshot.relationships(as_of: @date, entity_id: id).select { |edge| ids.include?(edge.id) }
+            graph = KnowledgeIntelligence::Projection.knowledge(snapshot, as_of: @date, relationships: edges_for_node)
+          end
           graph.neighbors(id).each do |neighbor|
             if !distances.key?(neighbor) && distances.length >= 100
               bounded = true; next

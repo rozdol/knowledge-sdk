@@ -14,6 +14,7 @@ module KnowledgeSDK
         jobs = AgentPlatform::JobManager.new(clock: clock, limit: 100, per_agent_limit: 20, ttl_seconds: 600)
         @gateway = AgentPlatform.build(
           vault_root: settings.vault, environment: "read_only", read_only_services: true, read_source_cache: true,
+          indexed_config: settings.indexed_config,
           dataset_engine_factory: ->(graph_snapshot) { settings.reader(graph_snapshot: graph_snapshot) }, operational_reader_factory: -> { settings.operational_reader }, jobs: jobs, clock: clock,
           telemetry: AgentPlatform::TelemetryRecorder.new(clock: clock, limit: 1000, ttl_seconds: 600)
         )

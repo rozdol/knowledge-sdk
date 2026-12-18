@@ -1326,3 +1326,10 @@ Commit reference (only if made) / uncommitted paths to preserve:
 Next session unit and concrete starting point:
 Suggested next-session prompt:
 ```
+
+## Storage P2.3, 2026-12-17
+
+[ADR-001 v1](ADR-001-Indexed-Reads.md) adds an experimental indexed path for Contacts
+and Captures. The original matrix continues to describe direct mode. The new
+[synthetic results](../Storage-P3-Readiness.ru.md) require usable responses and
+keep the remaining performance and browser gates open.

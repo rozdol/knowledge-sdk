@@ -40,21 +40,40 @@ module StructuredDataset
       record, storage, definition = resolve(reference)
       table = database.quote_identifier(storage.fetch("table_name"))
       with_read_source do |connection|
-        count = connection.get_first_value("SELECT COUNT(*) FROM #{table}").to_i
-        numeric = definition.columns.select { |column| %w[INTEGER REAL].include?(column.type) }.each_with_object({}) do |column, result|
-          quoted = database.quote_identifier(column.name)
-          row = connection.get_first_row(
-            "SELECT MIN(#{quoted}) AS minimum, MAX(#{quoted}) AS maximum, AVG(#{quoted}) AS average FROM #{table}"
-          )
-          result[column.name] = {
-            "minimum" => row["minimum"], "maximum" => row["maximum"],
-            "average" => row["average"] && row["average"].round(6)
-          }
-        end
-        temporal = definition.columns.select { |column| %w[DATE DATETIME].include?(column.type) }.each_with_object({}) do |column, result|
-          quoted = database.quote_identifier(column.name)
-          row = connection.get_first_row("SELECT MIN(#{quoted}) AS earliest, MAX(#{quoted}) AS latest FROM #{table}")
-          result[column.name] = { "earliest" => row["earliest"], "latest" => row["latest"] }
+        numeric, temporal = {}, {}
+        measures = definition.columns.select { |column| %w[INTEGER REAL DATE DATETIME].include?(column.type) }
+        # Limit the result width and keep AVG in the original table scan order.
+        count = nil
+        slices = measures.empty? ? [[]] : measures.each_slice(64)
+        slices.each do |batch|
+          expressions = ["COUNT(*) AS total"]
+          batch.each_with_index do |column, index|
+            name = database.quote_identifier(column.name)
+            expressions << "MIN(#{name}) AS lo#{index}" << "MAX(#{name}) AS hi#{index}"
+            if %w[INTEGER REAL].include?(column.type) && !column.indexed?
+              expressions << "AVG(#{name}) AS avg#{index}"
+            end
+          end
+          row = connection.get_first_row("SELECT #{expressions.join(', ')} FROM #{table} NOT INDEXED")
+          count ||= row.fetch("total").to_i
+          batch.each_with_index do |column, index|
+            low, high = row.values_at("lo#{index}", "hi#{index}")
+            if %w[INTEGER REAL].include?(column.type)
+              # An indexed numeric column can be scanned in index order in v18.
+              # Floating-point addition depends on that order, even for INTEGER inputs.
+              average = row["avg#{index}"]
+              if column.indexed?
+                name = database.quote_identifier(column.name)
+                previous = connection.get_first_row(
+                  "SELECT MIN(#{name}) AS minimum, MAX(#{name}) AS maximum, AVG(#{name}) AS average FROM #{table}"
+                )
+                low, high, average = previous.values_at("minimum", "maximum", "average")
+              end
+              numeric[column.name] = { "minimum" => low, "maximum" => high, "average" => average&.round(6) }
+            else
+              temporal[column.name] = { "earliest" => low, "latest" => high }
+            end
+          end
         end
         {
           "dataset_id" => record.id, "dataset" => record.data["dataset_slug"],

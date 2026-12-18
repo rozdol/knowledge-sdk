@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Knowledge SDK offline storage manifest v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "migration_id", "created_at", "phase", "changes", "source", "sdk", "plugins", "profile", "diagnostics", "files", "sqlite"],
+  "properties": {
+    "format": {"const": 1},
+    "migration_id": {"type": "string", "format": "uuid"},
+    "created_at": {"type": "string", "format": "date-time"},
+    "phase": {"const": "snapshot"},
+    "changes": {"const": []},
+    "checkpoint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["layout", "resume", "jsonl_bytes"],
+      "properties": {
+        "layout": {"const": ".knowledge/runtime"},
+        "resume": {"const": "verify"},
+        "jsonl_bytes": {"type": "object", "additionalProperties": {"$ref": "#/$defs/count"}}
+      }
+    },
+    "source": {"$ref": "#/$defs/digest"},
+    "sdk": {"type": "string"},
+    "plugins": {
+      "type": "array",
+      "items": {"type": "array", "minItems": 2, "maxItems": 2, "prefixItems": [{"type": "string"}, {"type": ["integer", "string"]}]}
+    },
+    "profile": {"type": ["string", "null"]},
+    "diagnostics": {
+      "type": "object",
+      "required": ["format", "sdk_version", "dataset", "registrations", "issues", "status"],
+      "properties": {
+        "format": {"const": 1},
+        "sdk_version": {"type": "string"},
+        "dataset": {"type": "object"},
+        "registrations": {"$ref": "#/$defs/count"},
+        "issues": {"type": "object", "additionalProperties": {"$ref": "#/$defs/count"}},
+        "status": {"enum": ["ok", "review"]}
+      }
+    },
+    "files": {
+      "type": "object",
+      "propertyNames": {"pattern": "^(config\\.yml$|vault/)"},
+      "additionalProperties": {
+        "type": "object",
+        "required": ["bytes", "sha256"],
+        "properties": {"bytes": {"$ref": "#/$defs/count"}, "sha256": {"$ref": "#/$defs/digest"}}
+      }
+    },
+    "snapshot_sha256": {"$ref": "#/$defs/digest"},
+    "sqlite": {
+      "type": ["object", "null"],
+      "required": ["version", "tables", "bytes", "schema_sha256"],
+      "properties": {
+        "version": {"type": "integer"},
+        "bytes": {"$ref": "#/$defs/count"},
+        "schema_sha256": {"$ref": "#/$defs/digest"},
+        "tables": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "required": ["rows", "sha256"],
+            "properties": {"rows": {"$ref": "#/$defs/count"}, "sha256": {"$ref": "#/$defs/digest"}}
+          }
+        }
+      }
+    }
+  },
+  "if": {"properties": {"sqlite": {"type": "object"}}},
+  "then": {"required": ["snapshot_sha256"]},
+  "else": {"not": {"required": ["snapshot_sha256"]}},
+  "$defs": {
+    "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "count": {"type": "integer", "minimum": 0}
+  }
+}

@@ -7,7 +7,7 @@ require_relative "../capture_validator"
 root = Pathname.new(ENV.fetch("VAULT_ROOT", ARGV.first || Dir.pwd)).expand_path
 abort "Vault directory does not exist: #{root}" unless root.directory?
 
-conflicts = Dir.glob(root.join("**/*").to_s, File::FNM_DOTMATCH).select do |path|
+conflicts = Dir.glob("**/*", File::FNM_DOTMATCH, base: root.to_s).select do |path|
   basename = File.basename(path).downcase
   basename.include?("conflicted copy") || path.end_with?(".icloud")
 end

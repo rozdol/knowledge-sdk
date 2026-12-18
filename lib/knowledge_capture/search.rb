@@ -15,6 +15,13 @@ module KnowledgeCapture
       freeze
     end
 
+    # Redaction and Markdown stripping can create tokens absent in the raw text.
+    def changed_search_fields?
+      body != @capture.body || %w[title topics tags author_name description content_excerpt user_note collections].any? do |field|
+        public_send(field) != @capture.public_send(field)
+      end
+    end
+
     %w[id kind status captured_at evidence domain resource_type].each do |field|
       define_method(field) { @capture.public_send(field) }
     end
@@ -23,6 +30,23 @@ module KnowledgeCapture
     end
     %w[topics tags collections].each do |field|
       define_method(field) { Array(data[field]) }
+    end
+  end
+
+  # An authorized conversational result keeps the original response shape.
+  class ConversationProjection < ReadProjection
+    %w[domain resource_type].each do |field|
+      define_method(field) { data[field] }
+    end
+
+    def sensitivity
+      @capture.sensitivity
+    end
+
+    def public_h(include_id: false)
+      @capture.public_h(include_id: include_id).keys.each_with_object({}) do |key, output|
+        output[key] = data.fetch(key)
+      end
     end
   end
 
@@ -57,14 +81,25 @@ module KnowledgeCapture
       @registry = registry
     end
 
-    def query(text, limit: 25, include_ids: false, include_restricted: false, status: nil, kind: nil)
+    def query(text, limit: 25, include_ids: false, include_restricted: false, status: nil, kind: nil, &projector)
       source = text.to_s.strip
       raise InvalidCapture, "capture search query is required" if source.empty?
       selected_kind = kind.to_s.empty? ? inferred_kind(source) : kind.to_s
       selected_status = status.to_s.empty? ? inferred_status(source) : status.to_s
       from = inferred_from(source)
       terms = query_terms(source)
-      matches = @store.all.each_with_object([]) do |capture, result|
+      KnowledgeSDK::IndexReads.run(@store.vault_root, :capture) do |reader|
+        # Before any field projection, filtering or time window, a top-N cutoff
+        # would be unsafe. Only the unrestricted local field model can use it.
+        rank_limit = limit unless projector || selected_kind || selected_status || from || include_restricted
+        candidates = reader && reader.captures(terms, restricted: include_restricted, rank_limit: rank_limit)
+        conversational_result(candidates || @store.all, source, terms, selected_kind, selected_status,
+                              from, include_restricted, limit, include_ids, &projector)
+      end
+    end
+
+    def conversational_result(records, source, terms, selected_kind, selected_status, from, include_restricted, limit, include_ids)
+      matches = records.each_with_object([]) do |capture, result|
         next if capture.status == "deleted"
         next if capture.sensitivity == "restricted" && !include_restricted
         next if selected_kind && capture.kind != selected_kind
@@ -75,6 +110,7 @@ module KnowledgeCapture
         end
         next if from && capture.captured_at < from
 
+        capture = yield(capture) if block_given?
         score = relevance(capture, terms)
         next if !terms.empty? && score.zero?
 
@@ -94,6 +130,8 @@ module KnowledgeCapture
         "explanation" => "Matched Capture kind, lifecycle, time, title, user annotation, topics, tags, bookmark domain, resource type, author, description, excerpt, and Markdown body with deterministic Unicode token scoring."
       }
     end
+
+    private :conversational_result
 
     # Typed readers supply already policy-projected Captures. Literal query words
     # never select lifecycle/kind/time filters. Conversational #query is unchanged.
@@ -143,9 +181,18 @@ module KnowledgeCapture
       tokenize(text).reject { |word| STOPWORDS.include?(word) || kind_words.include?(word) }.uniq
     end
 
+    TOKEN_WEIGHTS = { "title" => 4.0, "topics" => 3.0, "tags" => 2.0, "bookmark" => 3.0, "body" => 1.0 }.freeze
+
     def relevance(capture, terms)
       return 1.0 if terms.empty?
 
+      fields = token_fields(capture)
+      terms.sum do |term|
+        TOKEN_WEIGHTS.sum { |field, weight| fields.fetch(field).include?(term) ? weight : 0.0 }
+      end
+    end
+
+    def token_fields(capture)
       title = tokenize(capture.title)
       topics = capture.topics.flat_map { |value| tokenize(value) }
       tags = capture.tags.flat_map { |value| tokenize(value) }
@@ -154,20 +201,14 @@ module KnowledgeCapture
         capture.domain, capture.resource_type, capture.author_name, capture.description,
         capture.content_excerpt, capture.user_note, capture.collections
       ].flatten.compact.join(" "))
-      terms.sum do |term|
-        score = 0.0
-        score += 4.0 if title.include?(term)
-        score += 3.0 if topics.include?(term)
-        score += 2.0 if tags.include?(term)
-        score += 3.0 if bookmark.include?(term)
-        score += 1.0 if body.include?(term)
-        score
-      end
+      { "title" => title, "topics" => topics, "tags" => tags, "bookmark" => bookmark, "body" => body }
     end
 
     def tokenize(value)
       normalize(value).scan(/[\p{L}\p{N}][\p{L}\p{N}_-]*/u)
     end
+
+    public :token_fields, :tokenize
 
     def normalize(value)
       value.to_s.encode(Encoding::UTF_8).unicode_normalize(:nfc).downcase.tr("ё", "е")

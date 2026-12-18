@@ -23,6 +23,24 @@ class HealthReadsTest < Minitest::Test
     response.payload
   end
 
+  def test_same_subject_id_across_vaults_and_different_grants
+    with_schema_vault do |first|
+      HealthReadFixture.build(first)
+      with_schema_vault do |second|
+        HealthReadFixture.build(second)
+        filter = { "subject_id" => SUBJECT }
+        privileged = GRANTS + %w[graph:restricted dataset:restricted]
+        first_rows = payload(first, "labs", filter, grants: privileged).dig("data", "items")
+        second_rows = payload(second, "labs", filter).dig("data", "items")
+        assert_equal 10, first_rows.size
+        assert_equal 9, second_rows.size
+        assert_includes first_rows.map { |r| r["value"] }, 999.0
+        refute_includes second_rows.map { |r| r["value"] }, 999.0
+        assert_equal 9, payload(first, "labs", filter).dig("data", "items").size
+      end
+    end
+  end
+
   def test_original_rows_scopes_qualitative_values_and_separate_series_without_writers
     with_schema_vault do |root|
       HealthReadFixture.build(root)
@@ -150,7 +168,7 @@ class HealthReadsTest < Minitest::Test
         assert_equal [SUBJECT], scopes.dig("data", "subjects").map { |item| item["id"] }
         assert_equal "empty", payload(root, "labs", { "subject_id" => SUBJECT }, reader: reader)["status"]
       end
-      reader.stub(:query, ->(id, **_options) { id == numeric_id ? (0..10).map { |i| row.merge("method" => "Recorded method #{i}") } : [] }) do
+      reader.stub(:query, ->(id, _legacy_options = nil, **_options) { id == numeric_id ? (0..10).map { |i| row.merge("method" => "Recorded method #{i}") } : [] }) do
         result = payload(root, "lab_series", { "subject_id" => SUBJECT, "analyte" => ANALYTE }, reader: reader)
         assert_equal "partial", result["status"]
         assert_equal 10, result.dig("data", "series").length
@@ -174,7 +192,7 @@ class HealthReadsTest < Minitest::Test
       HealthReadFixture.build(root)
       reader = StructuredDataset::Reader.new(vault_root: root, database_path: File.join(root, KnowledgeSDK::DATASET_PATH))
       row = reader.query("clinical_samples").find { |r| r["value"] == 12 }
-      reader.stub(:query, ->(id, **_options) { id == reader.describe("clinical_samples")["dataset_id"] ? Array.new(1001) { |i| row.merge("row_id" => "row_#{format('%026d', i)}") } : [] }) do
+      reader.stub(:query, ->(id, _legacy_options = nil, **_options) { id == reader.describe("clinical_samples")["dataset_id"] ? Array.new(1001) { |i| row.merge("row_id" => "row_#{format('%026d', i)}") } : [] }) do
         result = payload(root, "lab_series", { "subject_id" => SUBJECT, "analyte" => ANALYTE }, reader: reader)
         assert_equal "partial", result["status"]
         assert_equal 1000, result.dig("data", "series", 0, "points").length

@@ -17,11 +17,12 @@ Gem::Specification.new do |spec|
     "adapters/**/*", "migrations/**/*", "acceptance/**/*"
   ].select { |path| File.file?(path) }
   spec.bindir = "bin"
-  spec.executables = ["kg"]
+  spec.executables = ["kg", "kg-migrate-local"]
   spec.require_paths = ["lib"]
   spec.add_runtime_dependency "sqlite3", ">= 1.3", "< 3.0"
   # Bundled libraries are separate gems on modern Ruby; keep minimum-Ruby
   # default versions admissible while making Bundler/installed use explicit.
+  spec.add_runtime_dependency "base64", ">= 0.1", "< 1.0"
   spec.add_runtime_dependency "csv", ">= 3.0", "< 4.0"
   spec.add_runtime_dependency "bigdecimal", ">= 1.4", "< 5.0"
   spec.add_runtime_dependency "rexml", ">= 3.1", "< 4.0"

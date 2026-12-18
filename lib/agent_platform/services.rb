@@ -4,10 +4,10 @@ require "date"
 
 module AgentPlatform
   class Services
-    attr_reader :vault_root, :run_id, :actor_id, :clock, :event_bus
+    attr_reader :indexed_config, :vault_root, :run_id, :actor_id, :clock, :event_bus
 
     def initialize(vault_root:, run_id:, actor_id: nil, clock: nil, event_bus: nil,
-                   notification_store: nil, dataset_engine_factory: nil, read_only: false, operational_reader_factory: nil, read_source_cache: false)
+                   notification_store: nil, dataset_engine_factory: nil, read_only: false, operational_reader_factory: nil, read_source_cache: false, indexed_config: nil)
       @vault_root = File.expand_path(vault_root.to_s).freeze
       @run_id = run_id.to_s.freeze
       @actor_id = actor_id && actor_id.to_s.freeze
@@ -16,6 +16,12 @@ module AgentPlatform
       @notification_store = notification_store
       @dataset_engine_factory = dataset_engine_factory
       @operational_reader_factory = operational_reader_factory
+      raise ArgumentError, "indexed reads require read-only services" if indexed_config && !read_only
+      @indexed_config = indexed_config
+      if indexed_config
+        @index_flights = {}
+        @flight_mutex = Mutex.new
+      end
       @read_only = read_only
       @read_scope_key = "agent_platform_read_scope_#{object_id}".to_sym
       raise ArgumentError, "input caching requires read-only services" if read_source_cache && !read_only
@@ -48,6 +54,51 @@ module AgentPlatform
       value
     end
 
+    # Coalesce only overlapping source observations on this host. There is
+    # no completed cache. Projection and policy are always caller-local.
+    def indexed_input(context, operation, arguments)
+      key = [:dashboard, operation, arguments["entity_id"], arguments["depth"]]
+      reuse_read_input(context, key) do
+        observe_index(key) do
+          KnowledgeSDK::GraphIndex.send(:dashboard_input, vault_root, indexed_config, operation, arguments, @read_source_cache)
+        end
+      end
+    end
+
+    def verify_index(input)
+      observe_index(input) { input.verify! }
+    end
+
+    def observe_index(key)
+      owner = false
+      flight = nil
+      begin
+        @flight_mutex.synchronize do
+          flight = @index_flights[key]
+          if flight
+            flight[:ready].wait(@flight_mutex) until flight[:done]
+            raise KnowledgeSDK::GraphIndex::Error unless flight[:success]
+            return flight[:value]
+          end
+          flight = { ready: ConditionVariable.new }
+          owner = true
+          @index_flights[key] = flight
+        end
+        flight[:value] = yield
+        flight[:success] = true
+        flight[:value]
+      ensure
+        if owner
+          @flight_mutex.synchronize do
+            @index_flights.delete(key)
+            flight[:done] = true
+            flight[:ready].broadcast
+          end
+        end
+      end
+    end
+    private :observe_index
+
     def graph_reader(context)
       context.memoize(:graph_reader) { KnowledgeGraph::GraphReader.new(vault_root: vault_root) }
     end
@@ -60,11 +111,17 @@ module AgentPlatform
       @read_source_cache && context.memoize(:read_source_version) { @read_source_cache.version }
     end
 
+    # Bump when projection policy changes independently of the manifest.
+    PROJECTION_POLICY = 1
+
     def visible_snapshot(context, source, tag: "graph")
       return yield unless @read_source_cache
       agent = context.agent
-      key = Value.canonical_json([read_source_version(context).signature, tag, source.digest, agent.id, agent.permissions, agent.roles,
-        agent.attributes, context.manifest.public_contract])
+      key = Digest::SHA256.hexdigest(Value.canonical_json([
+        @vault_root, KnowledgeSDK::IndexReads.generation, read_source_version(context).signature, tag, source.digest,
+        agent.id, agent.permissions, agent.roles, agent.attributes, PROJECTION_POLICY, context.manifest.digest,
+        context.request.arguments, context.request.arguments["as_of"] || @clock.call.to_date.iso8601
+      ]))
       @read_source_cache.projection(key) { yield }
     end
 

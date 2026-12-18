@@ -37,6 +37,22 @@ class IdentityManagerTest < Minitest::Test
     end
   end
 
+  def test_merge_reads_one_snapshot_and_does_not_reuse_it
+    with_identity_vault do |_root, engine, _repository|
+      snapshots = []
+      trace = TracePoint.new(:call) do |e|
+        snapshots << e.self if e.defined_class == KnowledgeGraph::Repository && e.method_id == :load_records
+      end
+      trace.enable do
+        engine.execute(KnowledgeGraph::MergeEntities.new(primary_id: PERSON_A, secondary_id: PERSON_B, human_approved: true))
+        assert_equal 1, snapshots.size
+        engine.execute(KnowledgeGraph::AddRelationship.new(source: PERSON_B, predicate: "knows", target: PERSON_C))
+      end
+      assert_equal 2, snapshots.size
+      refute_same snapshots.first, snapshots.last
+    end
+  end
+
   def test_person_merge_requires_approval_rewrites_edges_and_deduplicates
     with_identity_vault do |root, engine, _repository|
       first = engine.execute(

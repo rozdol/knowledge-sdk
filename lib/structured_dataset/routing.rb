@@ -826,9 +826,9 @@ module StructuredDataset
         intent: "dataset.weight_measurement", dataset: "weight",
         intent_class: KnowledgeGraph::InsertWeightMeasurement,
         builder: ->(common, slots) { KnowledgeGraph::InsertWeightMeasurement.new(**common.merge(slots)) },
-        writer: lambda do |engine, intent, provenance|
+        writer: lambda do |engine, intent, provenance, &prepare|
           engine.insert(
-            "weight", { observed_at: intent.observed_at, weight_kg: intent.weight_kg }, provenance
+            "weight", { observed_at: intent.observed_at, weight_kg: intent.weight_kg }, provenance, &prepare
           )
         end
       )
@@ -1457,23 +1457,58 @@ module StructuredDataset
 
       raise KnowledgeGraph::TransactionError, "Dataset Intent execution requires an Engine context" unless context
 
+      coordinated = context.transaction.respond_to?(:operation_session?) && context.transaction.operation_session?
+      if coordinated
+        raise KnowledgeGraph::TransactionError, "stable approved Intent ID required" if intent.intent_id.to_s.empty? && !self.class.lifecycle_intent?(intent)
+        context.transaction.coordinate_operation(@dataset_engine)
+      end
       return execute_lifecycle(intent, context) if self.class.lifecycle_intent?(intent)
 
       dataset = dataset_for(intent)
-      dataset_id = @dataset_engine.describe(dataset).fetch("dataset_id")
-      context.defer { execute_row(intent, dataset, dataset_id) }
+      dataset_id = registration_id(dataset, context)
+      if !coordinated && context.transaction.respond_to?(:journaled?) && context.transaction.journaled?
+        supported = intent.instance_of?(KnowledgeGraph::InsertDatasetRow) ||
+                    intent.instance_of?(KnowledgeGraph::InsertWeightMeasurement)
+        unless supported && !intent.intent_id.to_s.empty? && @dataset_engine.journaled_insert_supported?(dataset)
+          raise KnowledgeGraph::TransactionError, "unsupported journaled Dataset operation"
+        end
+        context.transaction.coordinate_insert(@dataset_engine.insert_log)
+      end
+      defer_dataset(context) { |&prepare| execute_row(intent, dataset, dataset_id, &prepare) }
       KnowledgeGraph::Result.new(intent_type: intent.intent_type, entity_ids: [dataset_id])
     end
 
     private
 
+    def registration_id(reference, context)
+      @dataset_engine.with_registration_snapshot(context.transaction) do
+        @dataset_engine.describe(reference).fetch("dataset_id")
+      end
+    end
+
+    def defer_dataset(context, creating: false, &operation)
+      context.defer do |&prepare|
+        @dataset_engine.database.with_commit_observer(context.method(:mark_external_commit)) do
+          # Legacy creation commits an independent graph Intent and must
+          # resolve the newly registered entity against a fresh snapshot.
+          if creating
+            operation.call(&prepare)
+          else
+            @dataset_engine.with_registration_snapshot(context.transaction) { operation.call(&prepare) }
+          end
+        end
+      end
+    end
+
     def execute_lifecycle(intent, context)
       dataset_id = if intent.is_a?(KnowledgeGraph::CreateDataset)
                      intent.dataset_id
                    else
-                     @dataset_engine.describe(intent.dataset).fetch("dataset_id")
+                     registration_id(intent.dataset, context)
                    end
-      context.defer { execute_lifecycle_change(intent, dataset_id) }
+      defer_dataset(context, creating: intent.is_a?(KnowledgeGraph::CreateDataset)) do
+        execute_lifecycle_change(intent, dataset_id)
+      end
       KnowledgeGraph::Result.new(intent_type: intent.intent_type, entity_ids: [dataset_id])
     end
 
@@ -1535,13 +1570,23 @@ module StructuredDataset
       @dataset_engine.migrate(intent.dataset, intent.schema, provenance(intent))
     end
 
-    def execute_row(intent, dataset, dataset_id)
+    def execute_row(intent, dataset, dataset_id, &prepare)
+      callback = if prepare
+                   lambda do |proof, row_id, activity_id, replayed|
+                     row = { "row_id" => row_id, "dataset_activity_id" => activity_id, "replayed" => replayed }
+                     prepare.call(proof, row_result(intent, dataset_id, row))
+                   end
+                 end
       row, dataset = if intent.is_a?(KnowledgeGraph::InsertDatasetRow)
-                       [@dataset_engine.insert(intent.dataset, intent.values, provenance(intent)), intent.dataset]
+                       [@dataset_engine.insert(intent.dataset, intent.values, provenance(intent), &callback), intent.dataset]
                      else
                        route = @routing_registry.for_intent(intent)
-                       [route.writer.call(@dataset_engine, intent, provenance(intent)), route.dataset]
+                       [route.writer.call(@dataset_engine, intent, provenance(intent), &callback), route.dataset]
                      end
+      row_result(intent, dataset_id, row)
+    end
+
+    def row_result(intent, dataset_id, row)
       KnowledgeGraph::Result.new(
         intent_type: intent.intent_type, entity_ids: [dataset_id], replayed: row.fetch("replayed", false),
         value: {

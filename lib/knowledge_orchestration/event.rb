@@ -162,24 +162,27 @@ module KnowledgeOrchestration
     RUNTIME = "#{KnowledgeSDK::RUNTIME_PATH}/orchestration".freeze
 
     def initialize(vault_root:, path: nil)
+      @vault_root = vault_root
+      @default_root = path.nil? && Pathname.new(vault_root).expand_path
       @path = path || File.join(File.expand_path(vault_root.to_s), RUNTIME, "events.jsonl")
       @mutex = Mutex.new
       @known_ids = nil
       @last_sequence = nil
+      @stamp = nil
     end
 
     def append(event)
-      raise InvalidEvent, "EventStore accepts Event objects only" unless event.is_a?(Event)
+      persist(event, false)
+    end
 
-      @mutex.synchronize do
-        load_index unless @known_ids
-        raise InvalidEvent, "event already exists: #{event.id}" if @known_ids.include?(event.id)
-        stored = event.with_sequence(@last_sequence + 1)
-        AtomicFile.append_jsonl(@path, stored.to_h)
-        @known_ids.add(stored.id)
-        @last_sequence = stored.sequence
-        stored
-      end
+    # A recovered event can already be durable even though its producer died
+    # before recording the sequence. Never accept a different body for its ID.
+    def append_once(event, expected_sequence: nil)
+      persist(event, true, expected_sequence)
+    end
+
+    def default_for?(root)
+      @default_root && @default_root.realpath == root
     end
 
     def events(filter: nil, after_sequence: nil, limit: nil)
@@ -197,10 +200,60 @@ module KnowledgeOrchestration
 
     private
 
-    def load_index
-      current = events
-      @known_ids = Set.new(current.map(&:id))
-      @last_sequence = current.last&.sequence || 0
+    def persist(event, recover, expected_sequence = nil)
+      raise InvalidEvent, "EventStore accepts Event objects only" unless event.is_a?(Event)
+
+      @mutex.synchronize do
+        FileUtils.mkdir_p(File.dirname(@path))
+        File.open(@path, File::RDWR | File::APPEND | File::CREAT, 0o600) do |file|
+          file.flock(File::LOCK_EX)
+          stat = file.stat
+          if recover || !@known_ids || @stamp != [stat.dev, stat.ino, stat.size, stat.mtime]
+            load_index(file)
+          end
+          if @known_ids.include?(event.id)
+            raise InvalidEvent, "event already exists: #{event.id}" unless recover
+            existing = fetch(event.id)
+            if expected_sequence && existing.sequence != expected_sequence
+              raise InvalidEvent, "event sequence changed"
+            end
+            unless existing.to_h == event.with_sequence(existing.sequence).to_h
+              raise InvalidEvent, "conflicting event content"
+            end
+            file.fsync
+            return existing
+          end
+          raise InvalidEvent, "previously stored event missing" if expected_sequence
+          stored = event.with_sequence(@last_sequence + 1)
+          file.write(Stable.json(stored.to_h) + "\n")
+          file.flush
+          file.fsync
+          @known_ids.add(stored.id)
+          @last_sequence = stored.sequence
+          stat = file.stat
+          @stamp = [stat.dev, stat.ino, stat.size, stat.mtime]
+          stored
+        end
+      end
+    end
+
+    def load_index(file)
+      ids = Set.new
+      sequence = 0
+      file.each_line do |line|
+        raise InvalidEvent, "incomplete event log" unless line.end_with?("\n")
+        next if line.strip.empty?
+        item = Event.from_h(JSON.parse(line))
+        unless ids.add?(item.id) && item.sequence && item.sequence > sequence
+          raise InvalidEvent, "inconsistent event history"
+        end
+        sequence = item.sequence
+      end
+      @known_ids = ids
+      @last_sequence = sequence
+      @stamp = nil
+    rescue JSON::ParserError
+      raise InvalidEvent, "invalid event history"
     end
   end
 
@@ -272,6 +325,11 @@ module KnowledgeOrchestration
       stored = store.append(candidate)
       dispatch(stored)
       stored
+    end
+
+    def matching_subscriptions(event)
+      registry.validate!(event)
+      @mutex.synchronize { @subscriptions.dup }.select { |sub| sub.filter.match?(event) }
     end
 
     def replay(event_id, subscriber_ids: nil)

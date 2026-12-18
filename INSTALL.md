@@ -61,7 +61,7 @@ cd knowledge-sdk
 bundle install
 bundle exec rake test
 gem build knowledge-sdk.gemspec
-gem install ./knowledge-sdk-18.0.0.gem
+gem install ./knowledge-sdk-18.1.0.gem
 kg version
 ```
 

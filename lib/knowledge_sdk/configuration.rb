@@ -32,6 +32,11 @@ module KnowledgeSDK
       Array(@data["plugins"])
     end
 
+    def graph_reads
+      value = @data["graph_reads"]
+      value.is_a?(Hash) ? value : {}
+    end
+
     def dataset_db
       @data["dataset_db"]
     end
