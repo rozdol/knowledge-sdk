@@ -43,3 +43,7 @@
 .operational-records p { margin: .4rem 0; }
 .operational-list .widget { margin-bottom: 1rem; }
 .refresh-notice { margin-bottom: 1rem; }
+
+.auth-panel .language-switch{display:block;margin:0 0 16px auto}
+.topbar,.topbar-controls{flex-wrap:wrap}
+:lang(ru) :is(h1,h2,.nav-link,.widget-header,.button){overflow-wrap:anywhere}

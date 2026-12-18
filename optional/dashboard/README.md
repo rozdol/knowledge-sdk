@@ -37,3 +37,17 @@ Integrated acceptance, offline performance profiles and installed-package smoke
 commands are documented in `docs/Dashboard/Verification.md` in the matching core package.
 See Progress for measured evidence and open release gates; smoke checks alone do
 not certify the release-scale or latest-stable Ruby matrix.
+
+## Interface language
+
+The dashboard uses Russian for browsers with Russian as their primary language
+and English otherwise. Select **Русский** or **English** on the sign-in page
+or in the top bar. Switching reloads the current page and clears temporary
+searches and filters. The language code stays in the tab's navigation history
+across reloads. New visits use the browser preference. No preference is written
+to the Vault, localStorage or sessionStorage.
+
+Interface labels and timestamps use the selected language. Record contents,
+identifiers, exact financial values and unrecognized source messages retain
+their original representation. Use `t()` from `assets/locale.js` for interface
+strings only. English is the fallback for missing translations.

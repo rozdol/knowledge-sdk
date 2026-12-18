@@ -10,8 +10,9 @@ module KnowledgeSDK
       def initialize(root: ROOT)
         @routes = {}
         api = add(root, "api.js")
-        widgets = add(root, "widgets.js")
-        app = add(root, "app.js", '"./api.js"' => api, '"./widgets.js"' => widgets)
+        locale = add(root, "locale.js")
+        widgets = add(root, "widgets.js", '"./locale.js"' => locale)
+        app = add(root, "app.js", '"./api.js"' => api, '"./widgets.js"' => widgets, '"./locale.js"' => locale)
         css = add(root, "styles.css")
         mark = add(root, "mark.svg")
         html = File.read(File.join(root, "assets", "index.html"))
